@@ -209,7 +209,7 @@ async function handleWhatsAppInbound(message: WhatsAppInbound): Promise<void> {
   });
 
   if (!matched) {
-    if (containsExplicitOptOut([message.text])) {
+    if (message.phone && containsExplicitOptOut([message.text])) {
       await db.query(`
         INSERT INTO agent_phone_suppressions (phone, reason, source, updated_by, updated_at)
         VALUES ($1, 'Explicit opt-out received from unmatched WhatsApp sender', 'inbound_detection', 'system', NOW())
@@ -223,7 +223,7 @@ async function handleWhatsAppInbound(message: WhatsAppInbound): Promise<void> {
     `, [
       randomUUID(), message.text,
       JSON.stringify({ phone: message.phone, remoteJid: message.remoteJid, messageId: message.messageId, receivedAt: message.receivedAt, pushName: message.pushName || null }),
-      "Inbound WhatsApp message received from a number that could not be matched to an existing CRM lead. Founder review is required to identify or create the contact.",
+      "Inbound WhatsApp message received from an identity that could not be matched to an existing CRM lead. If WhatsApp supplied only a privacy-preserving LID, no phone number is inferred; founder review is required to identify the contact.",
       `whatsapp-inbound:${message.messageId}`,
     ]);
     await db.query("INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'system:inbox_sync','whatsapp_inbound_unmatched',$2::jsonb)", [randomUUID(), JSON.stringify({ phone: message.phone, messageId: message.messageId, optedOut: containsExplicitOptOut([message.text]) })]);
