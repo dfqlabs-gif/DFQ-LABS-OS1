@@ -33,4 +33,5 @@ test("commercial, sensitive and opt-out messages require founder review", () => 
   assert.equal(isSafeInboundAutoReply("Stop messaging me."), false);
   assert.equal(isSafeInboundAutoReply("I have a complaint."), false);
   assert.equal(isSafeInboundAutoReply("I need to speak to a human agent."), false);
+  assert.equal(isSafeInboundAutoReply("Can we schedule a call tomorrow?"), false);
 });
