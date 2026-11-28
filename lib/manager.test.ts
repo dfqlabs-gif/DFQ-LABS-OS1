@@ -24,7 +24,9 @@ test("manager report separates confirmed outreach target from Scout sourcing and
   assert.match(report, /Remaining to target: 28/);
   assert.match(report, /Outreach drafts awaiting approval: 1/);
   assert.match(report, /Value DM drafts awaiting approval: 20/);
-  assert.match(report, /LinkedIn articles awaiting approval: 1/);\n  assert.match(report, /Other \/ unclassified items awaiting approval: 0/);\n  assert.match(report, /Total items awaiting approval: 22/);
+  assert.match(report, /LinkedIn articles awaiting approval: 1/);
+  assert.match(report, /Other \/ unclassified items awaiting approval: 0/);
+  assert.match(report, /Total items awaiting approval: 22/);
   assert.match(report, /Rejected value DMs today: 11/);
   assert.match(report, /This is a lead-sourcing status; it does not automatically stop outreach to eligible leads already in the CRM/);
   assert.match(report, /531 total · 518 active/);
