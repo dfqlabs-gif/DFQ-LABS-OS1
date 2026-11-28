@@ -96,7 +96,6 @@ export async function buildManagerDailyReport(db: Pool): Promise<string> {
     : "• No Scout run is recorded yet.";
   const day = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", dateStyle: "full" }).format(new Date());
   return [
-    "DFQLABS OS1 — DAILY EXECUTIVE REPORT",
     day,
     "",
     "DAILY OUTREACH TARGET",
