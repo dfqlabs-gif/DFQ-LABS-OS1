@@ -21,3 +21,16 @@ test("FAQ classifier rejects oversized or empty messages", () => {
   assert.equal(isRoutineInboundFaq(""), false);
   assert.equal(isRoutineInboundFaq("x".repeat(701)), false);
 });
+
+test("safe conversational inbound messages are eligible for contextual replies", () => {
+  assert.equal(isSafeInboundAutoReply("Thanks, I appreciate this."), true);
+  assert.equal(isSafeInboundAutoReply("We are interested. Please tell me more."), true);
+  assert.equal(isSafeInboundAutoReply("Can you explain how this works?"), true);
+});
+test("commercial, sensitive and opt-out messages require founder review", () => {
+  assert.equal(isSafeInboundAutoReply("How much does it cost?"), false);
+  assert.equal(isSafeInboundAutoReply("Please send a proposal."), false);
+  assert.equal(isSafeInboundAutoReply("Stop messaging me."), false);
+  assert.equal(isSafeInboundAutoReply("I have a complaint."), false);
+  assert.equal(isSafeInboundAutoReply("I need to speak to a human agent."), false);
+});
