@@ -748,16 +748,35 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
       const index = cursor++;
       const lead = candidates[index];
       try {
-        const evidence = [
+        let evidence = [
           lead.website ? "Website: " + lead.website : "",
           lead.instagram ? "Instagram: " + lead.instagram : "",
           lead.linkedin ? "LinkedIn: " + lead.linkedin : "",
           lead.notes ? "Verified CRM notes: " + String(lead.notes).slice(0,1200) : "",
           lead.nextAction ? "Recorded context: " + String(lead.nextAction).slice(0,300) : "",
         ].filter(Boolean).join("\\n");
-        if (valueFirst && evidence.length < 30) {
-          results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": insufficient prospect-specific evidence; skipped rather than inventing a page observation."] };
-          continue;
+        if (valueFirst) {
+          const pageUrl = String(lead.instagram || lead.website || lead.linkedin || "").trim();
+          if (!pageUrl || !/^https?:\\/\\//i.test(pageUrl)) {
+            results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": no verifiable public page URL is recorded; skipped rather than inventing a page observation."] };
+            continue;
+          }
+          try {
+            const research = await searchWebWithFallback([
+              '"' + String(lead.company || lead.name || "").replace(/"/g, "") + '" ' + pageUrl + ' real estate property content projects',
+            ]);
+            const findings = research.results.slice(0, 5).map((item, i) =>
+              "[" + (i + 1) + "] " + item.title + "\\nURL: " + item.url + "\\nObserved indexed excerpt: " + item.snippet
+            ).join("\\n\\n");
+            if (findings.length < 40) {
+              results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": public page research returned no usable evidence; skipped rather than guessing."] };
+              continue;
+            }
+            evidence += "\\n\\nPublicly indexed page research (source URLs and snippets):\\n" + findings;
+          } catch (researchError: any) {
+            results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": page research unavailable (" + String(researchError?.message || "search failed").slice(0,100) + "); skipped."] };
+            continue;
+          }
         }
         const result = await callInternalFounderRoute("/api/agents/generate", {
           leadIds: [lead.id],
@@ -2179,7 +2198,9 @@ app.post("/api/agents/generate", async (req, res) => {
           skipped.push((lead.company || lead.name || leadId) + ": this company/contact already has an outreach draft or send today; duplicate suppressed");
           continue;
         }
-        const effectiveMessageType = chooseOutboundMessageType(lead, actionMap[actionType]);
+        const effectiveMessageType = typeof task === "string" && task.startsWith("VALUE-FIRST RELATIONSHIP NURTURE")
+          ? "VALUE_DM"
+          : chooseOutboundMessageType(lead, actionMap[actionType]);
 
         const inboundTexts = [
           lead.prospectInitialResponse || "",
