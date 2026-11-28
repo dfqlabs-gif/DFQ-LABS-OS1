@@ -15,6 +15,6 @@ export function isRoutineInboundFaq(text: string): boolean {
 export function isSafeInboundAutoReply(text: string): boolean {
   const value = String(text || "").trim();
   if (value.length < 2 || value.length > 700) return false;
-  if (/\b(price|pricing|cost|quote|quotation|discount|budget|proposal|contract|agreement|invoice|payment|refund|complaint|complain|angry|lawsuit|legal|negotiate|negotiation|guarantee|guaranteed|urgent|stop|unsubscribe|remove me|not interested|cancel|human agent|speak to (?:a )?person|call me now)\b/i.test(value)) return false;
+  if (/\b(price|pricing|cost|quote|quotation|discount|budget|proposal|contract|agreement|invoice|payment|refund|complaint|complain|angry|lawsuit|legal|negotiate|negotiation|guarantee|guaranteed|urgent|stop|unsubscribe|remove me|not interested|cancel|human agent|speak to (?:a )?person|call me now|book a call|schedule a call|schedule a meeting|book a meeting|appointment|set up a meeting|arrange a meeting)\b/i.test(value)) return false;
   return true;
 }
