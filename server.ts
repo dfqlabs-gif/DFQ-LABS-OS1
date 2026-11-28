@@ -29,6 +29,7 @@ import { searchWebWithFallback } from "./lib/webSearch";
 import { configuredFallbackProviders, generateWithCompatibleProvider } from "./lib/aiProviders";
 import { chooseOutboundMessageType, ensureProspectGreeting, hasSameDayContactIdentity, isSameLagosDay, latestOutboundTouch } from "./lib/outreachPolicy";
 import { isRoutineInboundFaq } from "./lib/inboundPolicy";
+import { parseManagerIntent } from "./lib/managerIntent";
 import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle } from "./lib/linkedin";
 
 dotenv.config();
@@ -263,8 +264,8 @@ async function handleWhatsAppInbound(message: WhatsAppInbound): Promise<void> {
   if (contactControl.rows[0]?.do_not_contact || message.historical) return;
   await notifyFounderOfInboundOpportunity(updatedLead, message).catch(error => console.error("Inbound opportunity alert failed:", String(error?.message || error).slice(0, 200)));
   await notifyAuditIntent(updatedLead, message).catch(error => console.error("Audit intent alert failed:", String(error?.message || error).slice(0, 200)));
-  const inboxState = await db.query("SELECT status FROM agent_logs WHERE agent_name='inbox_sync' ORDER BY created_at DESC LIMIT 1");
-  if (inboxState.rows[0]?.status === "halted_circuit_breaker") return;
+  // Keep processing new inbound messages even when a previous inbox-drafting task halted.
+  // Per-task failures remain isolated and are surfaced to the founder.
 
   try {
     const cfgResult = await db.query("SELECT brand_voice, buyer_psychology_pillars FROM agent_config WHERE id=1");
@@ -694,7 +695,7 @@ async function callInternalFounderRoute(route: string, body: Record<string, unkn
   return payload;
 }
 
-async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, auditOnly = false): Promise<string> {
+async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, auditOnly = false, valueFirst = false): Promise<string> {
   const [leads, controls, queued] = await Promise.all([
     db.query("SELECT id, data FROM leads"),
     db.query("SELECT lead_id FROM agent_contact_controls WHERE do_not_contact=TRUE"),
@@ -722,7 +723,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
     const inbound = [lead.prospectInitialResponse, lead.prospectLatestResponse, ...inboundEvents.map((entry: any) => entry.text || "")].join(" ");
     if (containsExplicitOptOut([inbound])) return false;
     if (auditOnly && (lead.prospectLatestResponse || inboundEvents.length)) return false;
-    if (!auditOnly && lead.prospectLatestResponse) return false;
+    if (!auditOnly && !valueFirst && lead.prospectLatestResponse) return false;
     const thread = (lead.conversationLog || []).filter((entry: any) => entry?.type === "dm" || entry?.type === "reply").sort((a: any,b: any) => String(a.ts).localeCompare(String(b.ts)));
     if (thread.length && thread[thread.length - 1].direction === "inbound") return false;
     const lastTouch = lead.lastMeaningfulTouchpoint || lead.lastContacted || lead.dateAdded;
@@ -732,7 +733,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
   if (!candidates.length) return targetName
     ? "I found the CRM record, but it is not eligible for a follow-up right now. No changes were made."
     : "I found 0 qualifying leads. No drafts were created. " + (auditOnly ? "No CRM record had verifiable audit-delivery evidence and no subsequent response." : "No leads currently meet the nurture criteria.");
-  const actionType = auditOnly ? "value_dm" : "follow_up";
+  const actionType = (auditOnly || valueFirst) ? "value_dm" : "follow_up";
   const results: Array<{staged:any[]; skipped:string[]}> = new Array(candidates.length);
   let cursor = 0;
   const workers = Array.from({ length: Math.min(4, candidates.length) }, async () => {
@@ -740,7 +741,24 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
       const index = cursor++;
       const lead = candidates[index];
       try {
-        const result = await callInternalFounderRoute("/api/agents/generate", { leadIds: [lead.id], actionType });
+        const evidence = [
+          lead.website ? "Website: " + lead.website : "",
+          lead.instagram ? "Instagram: " + lead.instagram : "",
+          lead.linkedin ? "LinkedIn: " + lead.linkedin : "",
+          lead.notes ? "Verified CRM notes: " + String(lead.notes).slice(0,1200) : "",
+          lead.nextAction ? "Recorded context: " + String(lead.nextAction).slice(0,300) : "",
+        ].filter(Boolean).join("\\n");
+        if (valueFirst && evidence.length < 30) {
+          results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": insufficient prospect-specific evidence; skipped rather than inventing a page observation."] };
+          continue;
+        }
+        const result = await callInternalFounderRoute("/api/agents/generate", {
+          leadIds: [lead.id],
+          actionType,
+          task: valueFirst
+            ? "VALUE-FIRST RELATIONSHIP NURTURE. Do not offer an audit, breakdown, call, meeting, or ask permission to send anything. Identify ONE concrete, verifiable gap or opportunity from the prospect-specific evidence below and give one practical recommendation they can implement immediately. No sales pitch, no CTA, no question, no request for a reply. If evidence does not support a specific observation, skip rather than guessing. Prospect-specific evidence: " + evidence
+            : undefined
+        });
         results[index] = { staged: result.staged || [], skipped: result.skipped || [] };
       } catch (error: any) {
         const key = "agent-draft:" + lead.id + ":" + actionType + ":" + new Date().toISOString().slice(0,10);
@@ -1095,6 +1113,18 @@ async function processTelegramEdit(chatId: string, textValue: string): Promise<b
   return true;
 }
 
+
+async function resetAgentCircuitBreaker(agent: "scout" | "writer" | "closer" | "dispatcher" | "inbox_sync"): Promise<void> {
+  await db.query(
+    "INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,$2,'info','Founder manually reset this agent circuit breaker.',0,0,$3::jsonb)",
+    [randomUUID(), agent, JSON.stringify({ resetBy: "telegram-founder", resetAt: new Date().toISOString() })],
+  );
+  await db.query(
+    "INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'telegram-founder','agent_circuit_breaker_reset',$2::jsonb)",
+    [randomUUID(), JSON.stringify({ agent })],
+  );
+}
+
 async function processManagerTelegramMessage(chatId: string, textValue: string): Promise<void> {
   if (!telegramConfig) return;
   const message = textValue.trim().slice(0,4000);
@@ -1102,26 +1132,34 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
     if (await processTelegramEdit(chatId, message)) return;
     const reply = (text: string, markup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> }) =>
       managerTelegramReply(chatId, text, markup);
-    if (/^\/nurture(?:@\w+)?$/i.test(message) || /\b(nurture|follow.?up)\b/i.test(message)) {
-      const target = message.match(/\bsend\s+(.+?)\s+(?:a\s+)?follow.?up\b/i)?.[1]?.trim()
-        || message.match(/\bfollow.?up\s+(?:with|for)\s+(.+)$/i)?.[1]?.trim()
-        || message.match(/\bnurture\s+(.+)$/i)?.[1]?.trim();
-      const requestedCount = Math.min(40, Math.max(1, Number(message.match(/\b(\d{1,2})\s+(?:leads|prospects|contacts)\b/i)?.[1] || 10)));
-      const auditOnly = /audit.{0,30}(?:haven't|have not|no).{0,15}respond|sent (?:an? )?audit|audit delivered/i.test(message);
-      await reply(target
-        ? "Understood. I’m locating " + target + " in the CRM and checking contact history, eligibility and opt-out controls."
-        : "Understood. I’m identifying " + requestedCount + " eligible " + (auditOnly ? "audit-delivered, non-responding" : "nurture") + " leads.");
-      await reply(await runManagerNurtureBatch(target, requestedCount, auditOnly));
-      const delivered = await sendTelegramPendingApprovals(chatId, 40);
-      await reply("Telegram review delivery: " + delivered + " pending draft card(s) submitted. No outbound message was sent.");
+    const intent = parseManagerIntent(message);
+    if (intent.kind === "reset") {
+      await resetAgentCircuitBreaker(intent.agent);
+      await reply("Reset complete. " + intent.agent + " is cleared for new work. Existing CRM records and queued drafts were not changed.");
       return;
     }
-    const scoutMatch = message.match(/^\/scout(?:@\w+)?(?:\s+(.+))?$/i);
-    if (scoutMatch || /\b(find|discover|scout|prospect)\b/i.test(message)) {
-      const city = (scoutMatch?.[1] || (message.match(/\b(Abuja|Lagos|Port Harcourt|Delta State|Edo State)\b/i)?.[0]) || "Abuja").trim();
+    if (intent.kind === "value_nurture") {
+      await reply("Understood. I’m preparing " + intent.count + " value-first relationship messages. Each must contain one specific, evidence-based observation and one immediately useful recommendation—no audit offer, permission ask, pitch or CTA. Prospects without sufficient evidence will be skipped.");
+      await reply(await runManagerNurtureBatch(undefined, intent.count, false, true));
+      const delivered = await sendTelegramPendingApprovals(chatId, 40);
+      await reply("Review queue: " + delivered + " draft card(s) submitted. Nothing was sent; founder approval is still required.");
+      return;
+    }
+    if (intent.kind === "scout") {
+      const city = intent.city || "Abuja";
       const result = await callInternalFounderRoute("/api/agents/scout", { city, limit: 10 });
-      await reply("Scout completed for " + city + ". " + (result.staged?.length || 0) + " verified candidate(s) staged; " + (result.skipped?.length || 0) + " skipped. New leads are awaiting founder review.");
+      await reply("Scout completed for " + city + ". " + (result.staged?.length || 0) + " verified candidate(s) staged; " + (result.skipped?.length || 0) + " skipped. New leads await founder review.");
       await sendTelegramPendingApprovals(chatId, 8);
+      return;
+    }
+    if (intent.kind === "linkedin") {
+      await callInternalFounderRoute("/api/agents/linkedin-article", { topic: intent.topic || "A practical buyer-psychology insight for Nigerian real-estate brands" });
+      await reply("The Writer has prepared a LinkedIn draft for founder review. Nothing has been published.");
+      await sendTelegramPendingApprovals(chatId, 8);
+      return;
+    }
+    if (intent.kind === "status") {
+      await reply(await buildManagerDailyReport(db));
       return;
     }
     if (/^\/linkedin_connect(?:@\\w+)?$/i.test(message)) {
