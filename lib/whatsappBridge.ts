@@ -180,8 +180,23 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   const handleInbound = async (raw: any) => {
     try {
       if (raw?.key?.fromMe) return;
-      const remoteJid = String(raw?.key?.remoteJid || "");
-      if (!remoteJid || remoteJid.endsWith("@g.us") || remoteJid === "status@broadcast" || !remoteJid.endsWith("@s.whatsapp.net")) return;
+      const originalJid = String(raw?.key?.remoteJid || "");
+      const alternateJid = String(raw?.key?.remoteJidAlt || raw?.key?.participantAlt || "");
+      if (!originalJid || originalJid.endsWith("@g.us") || originalJid === "status@broadcast") return;
+      // WhatsApp increasingly exposes privacy-preserving @lid identifiers.
+      // Prefer Baileys' paired phone JID when it supplies one; never interpret
+      // the opaque LID digits as a telephone number.
+      const remoteJid = originalJid.endsWith("@s.whatsapp.net")
+        ? originalJid
+        : alternateJid.endsWith("@s.whatsapp.net") ? alternateJid : "";
+      if (!remoteJid) {
+        console.warn("WhatsApp inbound skipped: sender arrived as an unresolved LID; no phone JID was provided.", JSON.stringify({
+          messageId: String(raw?.key?.id || ""),
+          remoteJid: originalJid.slice(0, 100),
+          hasAlternateJid: Boolean(alternateJid),
+        }));
+        return;
+      }
       const text = extractText(raw);
       if (!text) return;
       const rawDigits = remoteJid.split("@")[0].split(":")[0].replace(/\D/g, "");
@@ -194,7 +209,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
         INSERT INTO agent_whatsapp_events (id, remote_jid, phone, message_text, received_at, metadata)
         VALUES ($1,$2,$3,$4,$5::timestamptz,$6::jsonb)
         ON CONFLICT (id) DO NOTHING RETURNING id
-      `, [messageId, remoteJid, normalized.digits, text, receivedAt, JSON.stringify({ pushName: raw?.pushName || null, messageType: Object.keys(raw?.message || {})[0] || "unknown" })]);
+      `, [messageId, remoteJid, normalized.digits, text, receivedAt, JSON.stringify({ pushName: raw?.pushName || null, messageType: Object.keys(raw?.message || {})[0] || "unknown", originalRemoteJid: originalJid, usedAlternateJid: remoteJid !== originalJid })]);
       if (!inserted.rowCount) return;
       await onInbound({
         messageId, remoteJid, phone: normalized.digits, text, receivedAt,
