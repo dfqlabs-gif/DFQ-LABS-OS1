@@ -1376,7 +1376,8 @@ async function maybeSendManagerScheduledReport(
 
     try {
       const report = jobName === "manager_morning_briefing" ? await buildManagerMorningBriefing(db) : await buildManagerDailyReport(db);
-      await sendTelegramMessage(telegramConfig, telegramConfig.allowedChatId, heading + "\n\n" + report);
+      const reportBody = report.replace(/^DFQLABS OS1 — (?:DAILY EXECUTIVE REPORT|MORNING OPERATING BRIEFING)\n/, "");
+      await sendTelegramMessage(telegramConfig, telegramConfig.allowedChatId, heading + "\n\n" + reportBody);
       await client.query(
         "UPDATE agent_schedule_runs SET status='completed', summary=$2, completed_at=NOW(), next_attempt_at=NULL WHERE id=$1",
         [run.id, heading + " delivered to Telegram."],
