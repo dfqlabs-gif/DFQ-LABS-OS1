@@ -1188,7 +1188,7 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       await reply(await buildManagerDailyReport(db));
       return;
     }
-    if (/^\/linkedin_connect(?:@\\w+)?$/i.test(message)) {
+    if (/^\/linkedin_connect(?:@\w+)?$/i.test(message)) {
       const authorizationUrl = await createLinkedInAuthorizationUrl(db);
       await reply("Connect your personal LinkedIn account using this secure one-time link. Open it in your browser, sign in to the LinkedIn account you want Harry to publish from, and approve the requested permissions.\n\n" + authorizationUrl + "\n\nThe link expires in 10 minutes. No post will be published by connecting.");
       return;
