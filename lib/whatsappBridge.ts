@@ -188,20 +188,17 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
       // the opaque LID digits as a telephone number.
       const remoteJid = originalJid.endsWith("@s.whatsapp.net")
         ? originalJid
-        : alternateJid.endsWith("@s.whatsapp.net") ? alternateJid : "";
-      if (!remoteJid) {
-        console.warn("WhatsApp inbound skipped: sender arrived as an unresolved LID; no phone JID was provided.", JSON.stringify({
-          messageId: String(raw?.key?.id || ""),
-          remoteJid: originalJid.slice(0, 100),
-          hasAlternateJid: Boolean(alternateJid),
-        }));
-        return;
-      }
+        : alternateJid.endsWith("@s.whatsapp.net") ? alternateJid : originalJid;
+      const hasPhoneJid = remoteJid.endsWith("@s.whatsapp.net");
       const text = extractText(raw);
       if (!text) return;
-      const rawDigits = remoteJid.split("@")[0].split(":")[0].replace(/\D/g, "");
-      const normalized = normalizePhone("+" + rawDigits);
-      if (!normalized.valid) return;
+      // A privacy-preserving LID is a sender identity, not a phone number.
+      // Persist it for founder review instead of silently dropping the message.
+      // It is deliberately not eligible for automated replies until a phone
+      // identity can be safely resolved and matched to a CRM record.
+      const rawDigits = hasPhoneJid ? remoteJid.split("@")[0].split(":")[0].replace(/\D/g, "") : "";
+      const normalized = hasPhoneJid ? normalizePhone("+" + rawDigits) : { valid: false, digits: "" };
+      if (hasPhoneJid && !normalized.valid) return;
       const messageId = String(raw?.key?.id || randomBytes(12).toString("hex"));
       const seconds = Number(raw?.messageTimestamp?.toString?.() || raw?.messageTimestamp || 0);
       const receivedAt = new Date(seconds > 0 ? seconds * 1000 : Date.now()).toISOString();
@@ -209,7 +206,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
         INSERT INTO agent_whatsapp_events (id, remote_jid, phone, message_text, received_at, metadata)
         VALUES ($1,$2,$3,$4,$5::timestamptz,$6::jsonb)
         ON CONFLICT (id) DO NOTHING RETURNING id
-      `, [messageId, remoteJid, normalized.digits, text, receivedAt, JSON.stringify({ pushName: raw?.pushName || null, messageType: Object.keys(raw?.message || {})[0] || "unknown", originalRemoteJid: originalJid, usedAlternateJid: remoteJid !== originalJid })]);
+      `, [messageId, remoteJid, normalized.digits, text, receivedAt, JSON.stringify({ pushName: raw?.pushName || null, messageType: Object.keys(raw?.message || {})[0] || "unknown", originalRemoteJid: originalJid, usedAlternateJid: remoteJid !== originalJid, senderIdentityResolved: hasPhoneJid })]);
       if (!inserted.rowCount) return;
       await onInbound({
         messageId, remoteJid, phone: normalized.digits, text, receivedAt,
