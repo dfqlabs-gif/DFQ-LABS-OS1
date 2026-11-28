@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isRoutineInboundFaq } from "./inboundPolicy";
+import { isRoutineInboundFaq, isSafeInboundAutoReply } from "./inboundPolicy";
 
 test("routine factual FAQ questions are eligible for knowledge-grounded auto-reply", () => {
   assert.equal(isRoutineInboundFaq("What services do you offer?"), true);
