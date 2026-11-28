@@ -67,6 +67,7 @@ export async function buildManagerDailyReport(db: Pool): Promise<string> {
       COUNT(*) FILTER (WHERE status='pending_approval' AND action_type='outreach_dm')::int AS outreach_pending,
       COUNT(*) FILTER (WHERE status='pending_approval' AND action_type='value_dm')::int AS value_pending,
       COUNT(*) FILTER (WHERE status='pending_approval' AND action_type='linkedin_article')::int AS linkedin_pending,
+      COUNT(*) FILTER (WHERE status='pending_approval' AND action_type NOT IN ('outreach_dm','value_dm','linkedin_article'))::int AS other_pending,
       COUNT(*) FILTER (WHERE status='rejected' AND action_type='value_dm' AND updated_at >= ${dayStart})::int AS rejected_value_today
       FROM agent_queue`),
     db.query(`SELECT agent_name, status, summary, items_processed, created_at
@@ -108,7 +109,7 @@ export async function buildManagerDailyReport(db: Pool): Promise<string> {
     `• Value DMs sent: ${q.value_dm || 0}`,
     `• Follow-ups sent: ${q.follow_ups || 0}`,
     `• Inbound replies sent: ${q.inbound_replies_sent || 0}`,
-    `• Total confirmed WhatsApp sends: ${q.sent_today || 0}`,
+    `• Total confirmed queue sends: ${q.sent_today || 0}`,
     `• Failed sends: ${q.failed_today || 0}`,
     "",
     "PIPELINE & REVIEW QUEUE",
@@ -118,6 +119,7 @@ export async function buildManagerDailyReport(db: Pool): Promise<string> {
     `• Outreach drafts awaiting approval: ${q.outreach_pending || 0}`,
     `• Value DM drafts awaiting approval: ${q.value_pending || 0}`,
     `• LinkedIn articles awaiting approval: ${q.linkedin_pending || 0}`,
+    `• Other / unclassified items awaiting approval: ${q.other_pending || 0}`,
     `• Rejected value DMs today: ${q.rejected_value_today || 0}`,
     `• Total items awaiting approval: ${q.pending || 0}`,
     "",
