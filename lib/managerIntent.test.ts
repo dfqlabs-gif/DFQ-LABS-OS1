@@ -1,0 +1,19 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseManagerIntent } from "./managerIntent.js";
+
+test("value-first page-gap requests do not invoke Scout", () => {
+  assert.deepEqual(parseManagerIntent("Find specific gaps on their page and offer one useful piece of advice"), { kind: "value_nurture", count: 10 });
+});
+test("30 DMs parses the requested count", () => {
+  assert.deepEqual(parseManagerIntent("We need to send out 30 DMs today aimed at providing value and building the relationship"), { kind: "value_nurture", count: 30 });
+});
+test("only explicit new-lead sourcing invokes Scout", () => {
+  assert.deepEqual(parseManagerIntent("Find new leads in Abuja"), { kind: "scout", city: "Abuja" });
+});
+test("follow-up intent remains distinct", () => {
+  assert.deepEqual(parseManagerIntent("Follow up with 12 prospects"), { kind: "follow_up", count: 12 });
+});
+test("founder can reset a named agent breaker", () => {
+  assert.deepEqual(parseManagerIntent("/reset writer"), { kind: "reset", agent: "writer" });
+});
