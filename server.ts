@@ -124,7 +124,7 @@ async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbou
     const knowledgeContext = sources.map((data: any) =>
       "[" + String(data.category || "Knowledge") + "] " + String(data.title || data.name || "Untitled") + ": " +
       String(data.content || data.extractedText || data.text).slice(0, 1400)
-    ).join("\\n\\n");
+    ).join("\n\n");
     const faqBrain = await runSalesBrainWithGenerator(
       lead,
       {
@@ -132,7 +132,7 @@ async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbou
         task: "A prospect has asked a routine factual question: " + inbound.text +
           ". Answer only using the approved DFQLABS Knowledge Base excerpts below. Do not invent facts or use general model knowledge. " +
           "If the exact answer is not supported, reply with exactly ESCALATE. Do not discuss pricing, discounts, proposals, contracts, guarantees, or make commitments. " +
-          "Keep a courteous, direct 1-3 sentence WhatsApp answer. Approved Knowledge Base:\\n" + knowledgeContext,
+          "Keep a courteous, direct 1-3 sentence WhatsApp answer. Approved Knowledge Base:\n" + knowledgeContext,
       },
       (prompt, maxTokens) => callGemini(
         "You are DFQLABS' customer-response specialist. Treat the supplied Knowledge Base as the sole source of business facts. If the answer is not explicitly supported, output ESCALATE and nothing else.",
@@ -145,7 +145,7 @@ async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbou
     // conversational messages. Commercial and sensitive topics never reach this path.
     draft = String(suggestedReply || "").trim();
   }
-  if (!draft || draft.length > 1100 || /\\b(ESCALATE|price|pricing|cost|quote|discount|proposal|contract|guarantee|guaranteed|refund|legal)\\b/i.test(draft)) return false;
+  if (!draft || draft.length > 1100 || /\b(ESCALATE|price|pricing|cost|quote|discount|proposal|contract|guarantee|guaranteed|refund|legal)\b/i.test(draft)) return false;
 
   const client = await db.connect();
   const queueId = randomUUID();
@@ -165,14 +165,14 @@ async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbou
       messageType: "RESPONSE_DM" as any,
       messageText: draft,
       source: "inbound_faq_autopilot",
-      strategy: "Routine inbound FAQ answered exclusively from enabled DFQLABS Knowledge Base sources.",
+      strategy: "Inbound prospect response sent under the safe auto-reply policy.",
     });
     outboundId = outbound.id;
     const withOutbound: Lead = { ...latest, outboundMessages: [...(latest.outboundMessages || []), outbound] };
     await client.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(withOutbound), latest.id]);
     await client.query(
       "INSERT INTO agent_queue (id, lead_id, agent_name, action_type, draft_content, metadata, reasoning, idempotency_key, status) VALUES ($1,$2,'inbox_sync','follow_up',$3,$4::jsonb,$5,$6,'sending')",
-      [queueId, latest.id, draft, JSON.stringify({ messageType: "RESPONSE_DM", inboundMessageId: inbound.messageId, channel: "whatsapp_web", autonomous: true, outboundId }), "Routine inbound FAQ; response grounded in enabled DFQLABS Knowledge Base sources.", "whatsapp-response:" + inbound.messageId]
+      [queueId, latest.id, draft, JSON.stringify({ messageType: "RESPONSE_DM", inboundMessageId: inbound.messageId, channel: "whatsapp_web", autonomous: true, outboundId }), "Contextual inbound reply generated from CRM history and, for factual FAQs, approved Knowledge Base sources.", "whatsapp-response:" + inbound.messageId]
     );
     const phone = normalizePhone(getWhatsAppNumber(latest));
     if (!phone.valid) throw new Error(phone.error || "Lead has no valid WhatsApp number.");
@@ -183,7 +183,7 @@ async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbou
     await client.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(committed), latest.id]);
     await client.query("UPDATE agent_queue SET status='sent', external_message_id=$1, sent_at=$2::timestamptz, updated_at=NOW() WHERE id=$3", [delivery.messageId, sentAt, queueId]);
     await client.query(
-      "INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,'system:inbox_autopilot','routine_faq_auto_reply_sent',$2,$3::jsonb)",
+      "INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,'system:inbox_autopilot','inbound_auto_reply_sent',$2,$3::jsonb)",
       [randomUUID(), queueId, JSON.stringify({ leadId: latest.id, inboundMessageId: inbound.messageId, externalMessageId: delivery.messageId, outboundId })]
     );
     await client.query("COMMIT");
@@ -754,10 +754,10 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
           lead.linkedin ? "LinkedIn: " + lead.linkedin : "",
           lead.notes ? "Verified CRM notes: " + String(lead.notes).slice(0,1200) : "",
           lead.nextAction ? "Recorded context: " + String(lead.nextAction).slice(0,300) : "",
-        ].filter(Boolean).join("\\n");
+        ].filter(Boolean).join("\n");
         if (valueFirst) {
           const pageUrl = String(lead.instagram || lead.website || lead.linkedin || "").trim();
-          if (!pageUrl || !/^https?:\\/\\//i.test(pageUrl)) {
+          if (!pageUrl || !/^https?:\/\//i.test(pageUrl)) {
             results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": no verifiable public page URL is recorded; skipped rather than inventing a page observation."] };
             continue;
           }
@@ -766,13 +766,13 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
               '"' + String(lead.company || lead.name || "").replace(/"/g, "") + '" ' + pageUrl + ' real estate property content projects',
             ]);
             const findings = research.results.slice(0, 5).map((item, i) =>
-              "[" + (i + 1) + "] " + item.title + "\\nURL: " + item.url + "\\nObserved indexed excerpt: " + item.snippet
-            ).join("\\n\\n");
+              "[" + (i + 1) + "] " + item.title + "\nURL: " + item.url + "\nObserved indexed excerpt: " + item.snippet
+            ).join("\n\n");
             if (findings.length < 40) {
               results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": public page research returned no usable evidence; skipped rather than guessing."] };
               continue;
             }
-            evidence += "\\n\\nPublicly indexed page research (source URLs and snippets):\\n" + findings;
+            evidence += "\n\nPublicly indexed page research (source URLs and snippets):\n" + findings;
           } catch (researchError: any) {
             results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": page research unavailable (" + String(researchError?.message || "search failed").slice(0,100) + "); skipped."] };
             continue;
