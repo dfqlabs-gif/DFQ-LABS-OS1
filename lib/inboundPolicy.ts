@@ -15,7 +15,7 @@ export function isRoutineInboundFaq(text: string): boolean {
 export function isSafeInboundAutoReply(text: string): boolean {
   const value = String(text || "").trim();
   if (value.length < 2 || value.length > 700) return false;
-  if (/\b(price|pricing|cost|quote|quotation|discount|budget|proposal|contract|agreement|invoice|payment|refund|complaint|complain|angry|lawsuit|legal|negotiate|negotiation|guarantee|guaranteed|urgent|stop|unsubscribe|remove me|not interested|cancel|human agent|speak to (?:a )?person|call me now|book a call|schedule a call|schedule a meeting|book a meeting|appointment|set up a meeting|arrange a meeting)\b/i.test(value)) return false;
+  if (/\b(price|pricing|cost|quote|quotation|discount|budget|proposal|contract|agreement|invoice|payment|refund|complaint|complain|angry|lawsuit|legal|negotiate|negotiation|guarantee|guaranteed|urgent|stop|unsubscribe|remove me|not interested|cancel|human agent|speak to (?:a )?person|call me now|how did you get my number|where did you get my number|legal structure|book a call|schedule a call|schedule a meeting|book a meeting|appointment|set up a meeting|arrange a meeting)\b/i.test(value)) return false;
   if (isRoutineInboundFaq(value)) return true;
-  return /^(?:hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you|okay|ok|noted|great|sounds good|we are interested|i am interested|i'm interested|interested|tell me more|please share|send me (?:more )?details|share (?:the )?details|go ahead|yes|sure|alright|understood)\\b/i.test(value);
+  return /^(?:hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you|okay|ok|noted|great|sounds good|we are interested|i am interested|i'm interested|interested|tell me more|please share|send me (?:more )?details|share (?:the )?details|go ahead|yes|sure|alright|understood)\b/i.test(value);
 }
