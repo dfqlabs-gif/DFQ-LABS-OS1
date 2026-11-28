@@ -28,7 +28,7 @@ import { classifyInboundCommercialSignal } from "./lib/inboundAlerts";
 import { searchWebWithFallback } from "./lib/webSearch";
 import { configuredFallbackProviders, generateWithCompatibleProvider } from "./lib/aiProviders";
 import { chooseOutboundMessageType, ensureProspectGreeting, hasSameDayContactIdentity, isSameLagosDay, latestOutboundTouch } from "./lib/outreachPolicy";
-import { isRoutineInboundFaq } from "./lib/inboundPolicy";
+import { isRoutineInboundFaq, isSafeInboundAutoReply } from "./lib/inboundPolicy";
 import { parseManagerIntent } from "./lib/managerIntent";
 import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle } from "./lib/linkedin";
 
@@ -108,37 +108,44 @@ async function syncAgentDoNotContact(lead: Lead): Promise<void> {
   await db.query("INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'system:optout','inbound_dnc_applied',$2::jsonb)", [randomUUID(), JSON.stringify({ leadId: lead.id, reason, source })]);
 }
 
-async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbound): Promise<boolean> {
+async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbound, suggestedReply = ""): Promise<boolean> {
   const configResult = await db.query("SELECT inbound_auto_reply_enabled FROM agent_config WHERE id=1");
-  if (!configResult.rows[0]?.inbound_auto_reply_enabled || !isRoutineInboundFaq(inbound.text)) return false;
+  if (!configResult.rows[0]?.inbound_auto_reply_enabled || !isSafeInboundAutoReply(inbound.text)) return false;
   const contactControl = await db.query("SELECT do_not_contact FROM agent_contact_controls WHERE lead_id=$1", [lead.id]);
   if (contactControl.rows[0]?.do_not_contact) return false;
-  const knowledge = await db.query("SELECT data FROM knowledge_sources ORDER BY created_at DESC");
-  const sources = knowledge.rows.map((row: any) => row.data || {}).filter((data: any) =>
-    data.enabled !== false && data.status !== "disabled" &&
-    String(data.content || data.extractedText || data.text || "").trim().length >= 40
-  ).slice(0, 12);
-  if (!sources.length) return false;
-  const knowledgeContext = sources.map((data: any) =>
-    "[" + String(data.category || "Knowledge") + "] " + String(data.title || data.name || "Untitled") + ": " +
-    String(data.content || data.extractedText || data.text).slice(0, 1400)
-  ).join("\n\n");
-  const brain = await runSalesBrainWithGenerator(
-    lead,
-    {
-      requestedMessageType: "RESPONSE_DM" as any,
-      task: "A prospect has asked a routine factual question: " + inbound.text +
-        ". Answer only using the approved DFQLABS Knowledge Base excerpts below. Do not invent facts or use general model knowledge. " +
-        "If the exact answer is not supported, reply with exactly ESCALATE. Do not discuss pricing, discounts, proposals, contracts, guarantees, or make commitments. " +
-        "Keep a courteous, direct 1-3 sentence WhatsApp answer. Approved Knowledge Base:\n" + knowledgeContext,
-    },
-    (prompt, maxTokens) => callGemini(
-      "You are DFQLABS' customer-response specialist. Treat the supplied Knowledge Base as the sole source of business facts. If the answer is not explicitly supported, output ESCALATE and nothing else.",
-      prompt, GEMINI_MODEL, maxTokens
-    ),
-  );
-  const draft = String(brain.message || "").trim();
-  if (!draft || /\bESCALATE\b/i.test(draft) || /\b(price|pricing|cost|quote|discount|proposal|contract|guarantee|guaranteed)\b/i.test(draft)) return false;
+  let draft = "";
+  if (isRoutineInboundFaq(inbound.text)) {
+    const knowledge = await db.query("SELECT data FROM knowledge_sources ORDER BY created_at DESC");
+    const sources = knowledge.rows.map((row: any) => row.data || {}).filter((data: any) =>
+      data.enabled !== false && data.status !== "disabled" &&
+      String(data.content || data.extractedText || data.text || "").trim().length >= 40
+    ).slice(0, 12);
+    if (!sources.length) return false;
+    const knowledgeContext = sources.map((data: any) =>
+      "[" + String(data.category || "Knowledge") + "] " + String(data.title || data.name || "Untitled") + ": " +
+      String(data.content || data.extractedText || data.text).slice(0, 1400)
+    ).join("\\n\\n");
+    const faqBrain = await runSalesBrainWithGenerator(
+      lead,
+      {
+        requestedMessageType: "RESPONSE_DM" as any,
+        task: "A prospect has asked a routine factual question: " + inbound.text +
+          ". Answer only using the approved DFQLABS Knowledge Base excerpts below. Do not invent facts or use general model knowledge. " +
+          "If the exact answer is not supported, reply with exactly ESCALATE. Do not discuss pricing, discounts, proposals, contracts, guarantees, or make commitments. " +
+          "Keep a courteous, direct 1-3 sentence WhatsApp answer. Approved Knowledge Base:\\n" + knowledgeContext,
+      },
+      (prompt, maxTokens) => callGemini(
+        "You are DFQLABS' customer-response specialist. Treat the supplied Knowledge Base as the sole source of business facts. If the answer is not explicitly supported, output ESCALATE and nothing else.",
+        prompt, GEMINI_MODEL, maxTokens
+      ),
+    );
+    draft = String(faqBrain.message || "").trim();
+  } else {
+    // Use the already-generated, chronology-aware Sales Brain response for ordinary
+    // conversational messages. Commercial and sensitive topics never reach this path.
+    draft = String(suggestedReply || "").trim();
+  }
+  if (!draft || draft.length > 1100 || /\\b(ESCALATE|price|pricing|cost|quote|discount|proposal|contract|guarantee|guaranteed|refund|legal)\\b/i.test(draft)) return false;
 
   const client = await db.connect();
   const queueId = randomUUID();
@@ -279,7 +286,7 @@ async function handleWhatsAppInbound(message: WhatsAppInbound): Promise<void> {
       },
       (prompt, maxTokens) => callGemini(SYSTEM_PROMPT, prompt, GEMINI_MODEL, maxTokens),
     );
-    const autoReplied = await attemptRoutineInboundAutoReply(updatedLead, message);
+    const autoReplied = await attemptRoutineInboundAutoReply(updatedLead, message, String(brain.message || ""));
     if (!autoReplied) {
       const draft = String(brain.message || "").trim();
       if (!draft) throw new Error("Sales Brain returned an empty inbound response draft.");
@@ -2114,7 +2121,7 @@ app.post("/api/sales-brain", async (req, res) => {
 app.post("/api/agents/generate", async (req, res) => {
   const actor = getAuthUserFromReq(req);
   if (!actor || actor.role !== "FOUNDER") return res.status(actor ? 403 : 401).json({ error: "Founder access required" });
-  const { leadIds, actionType } = req.body || {};
+  const { leadIds, actionType, task } = req.body || {};
   const actionMap: Record<string, string> = { outreach_dm: "INTRODUCTION_DM", value_dm: "VALUE_DM", follow_up: "FOLLOW_UP" };
   if (!Array.isArray(leadIds) || leadIds.length < 1 || leadIds.length > 10 || leadIds.some((id: unknown) => typeof id !== "string")) {
     return res.status(400).json({ error: "Select between 1 and 10 leads." });
@@ -2199,7 +2206,7 @@ app.post("/api/agents/generate", async (req, res) => {
           lead,
           {
             requestedMessageType: effectiveMessageType as any,
-            task: `DFQ Labs agent configuration — brand voice: ${config.brand_voice}. Buyer psychology pillars: ${(config.buyer_psychology_pillars || []).join("; ")}. Stay grounded in the verified CRM facts and full conversation history. Do not invent observations, projects, budgets or outcomes.`,
+            task: `DFQ Labs agent configuration — brand voice: ${config.brand_voice}. Buyer psychology pillars: ${(config.buyer_psychology_pillars || []).join("; ")}. Stay grounded in the verified CRM facts and full conversation history. Do not invent observations, projects, budgets or outcomes. ${typeof task === "string" ? task.slice(0,2500) : ""}`,
             learningInsights: relevantInsights(storedLearningInsights, lead, effectiveMessageType).map(insight => ({
               insightId: insight.id, pattern: insight.pattern, relevance: insight.segment + " / " + insight.strategyType,
               confidence: insight.confidence, evidenceSummary: insight.evidenceCount + " sent; " + Math.round(insight.positiveResponseRate * 100) + "% positive; " + insight.meetingCount + " meetings",
