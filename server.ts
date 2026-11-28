@@ -30,7 +30,7 @@ import { configuredFallbackProviders, generateWithCompatibleProvider } from "./l
 import { chooseOutboundMessageType, ensureProspectGreeting, hasSameDayContactIdentity, isSameLagosDay, latestOutboundTouch } from "./lib/outreachPolicy";
 import { isRoutineInboundFaq, isSafeInboundAutoReply } from "./lib/inboundPolicy";
 import { parseManagerIntent } from "./lib/managerIntent";
-import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle } from "./lib/linkedin";
+import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle, validateGeneratedLinkedInDraft } from "./lib/linkedin";
 
 dotenv.config();
 
@@ -2855,8 +2855,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
     const config = configResult.rows[0] || {};
     const prompt = `Write a high-quality LinkedIn thought-leadership article for DFQ Labs on this topic: "${topic}". Audience: founders, CEOs and marketing leaders at real-estate developers, brokerages and architecture/construction firms in Nigeria. Position DFQ Labs as a buyer-psychology and content-intelligence authority, not a generic social media agency. Brand voice: ${config.brand_voice || "Sharp, consultative, peer-to-peer."}. Strategic pillars: ${(config.buyer_psychology_pillars || []).join("; ")}. Structure: a strong non-clickbait opening, a clear central argument, one practical example relevant to high-ticket real estate, a concise actionable framework, and a thoughtful closing question. Write a polished LinkedIn feed post of 250–350 words and NEVER exceed 2,700 characters including spaces. This is a feed post, not a native LinkedIn long-form article. Do not invent statistics, client stories, research findings, named companies or market facts. Do not make a hard sales pitch. Return only the finished post, with a compelling first line and readable LinkedIn paragraph spacing.`;
     const article = (await callGemini(SYSTEM_PROMPT, prompt, GEMINI_MODEL, 3500, 0.7)).trim();
-    if (article.length < 500) throw new Error("Gemini returned a LinkedIn post that was too short.");
-    if (article.length > 2900) throw new Error("Gemini exceeded LinkedIn feed-post length. Please regenerate the post.");
+    const articleMetrics = validateGeneratedLinkedInDraft(article);
     const dateKey = new Date().toISOString().slice(0,10);
     const slug = topic.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60) || "thought-leadership";
     const idempotencyKey = `linkedin-article:${dateKey}:${slug}`;
