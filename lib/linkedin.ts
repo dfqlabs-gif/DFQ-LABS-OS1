@@ -132,6 +132,15 @@ export function registerLinkedInRoutes(
   });
 }
 
+export function validateGeneratedLinkedInDraft(commentary: string): { characterCount: number; wordCount: number } {
+  const characterCount = Array.from(commentary).length;
+  const wordCount = commentary.trim().split(/\\s+/).filter(Boolean).length;
+  if (characterCount < 500) throw new Error("LinkedIn feed post is too short; regenerate a complete post.");
+  if (characterCount > 2700) throw new Error("LinkedIn feed post exceeds the 2,700-character generation limit.");
+  if (wordCount < 250 || wordCount > 350) throw new Error("LinkedIn feed post must contain 250–350 words; generated " + wordCount + ". Regenerate before review.");
+  return { characterCount, wordCount };
+}
+
 export function validateApprovedLinkedInDraft(
   commentary: string,
   approvedHash: string,
