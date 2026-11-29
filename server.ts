@@ -149,6 +149,8 @@ async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbou
     draft = String(suggestedReply || "").trim();
   }
   if (!draft || draft.length > 1100 || /\b(ESCALATE|price|pricing|cost|quote|discount|proposal|contract|guarantee|guaranteed|refund|legal)\b/i.test(draft)) return false;
+  const replyPolicy = validateOutboundPolicy(draft, { messageType: "RESPONSE_DM" });
+  if (!replyPolicy.allowed) return false;
 
   const client = await db.connect();
   const queueId = randomUUID();
