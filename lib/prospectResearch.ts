@@ -76,16 +76,13 @@ export async function researchProspectCompany(input: {
 
   const links: Record<string, string> = { website: "", instagram: "", linkedin: "", facebook: "" };
   const companyTokens = tokens(companyName);
-  const distinctDomains = new Set<string>();
   for (const item of selected) {
     const host = hostOf(item.url);
     const social = SOCIAL_HOSTS[host];
+    const score = scoreResult(companyName, item);
+    if (score < Math.max(4, companyTokens.length * 2)) continue;
     if (social && !links[social]) links[social] = item.url;
-    else if (!social && host && !/google\.|bing\.|yahoo\.|youtube\.com|wikipedia\.org|medium\.com|nigeriapropertycentre|propertypro\.ng/i.test(host)) {
-      const score = scoreResult(companyName, item);
-      if (score >= Math.max(4, companyTokens.length * 2) && !links.website) links.website = item.url;
-      distinctDomains.add(host);
-    }
+    else if (!social && host && !/google\\.|bing\\.|yahoo\\.|youtube\\.com|wikipedia\\.org|medium\\.com|nigeriapropertycentre|propertypro\\.ng/i.test(host) && !links.website) links.website = item.url;
   }
   const sources = selected.slice(0, 8).map(item => ({
     title: item.title.slice(0, 200), url: item.url.slice(0, 500),
