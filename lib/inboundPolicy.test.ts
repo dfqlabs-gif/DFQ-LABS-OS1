@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isRoutineInboundFaq, isSafeInboundAutoReply } from "./inboundPolicy";
+import { isRoutineInboundFaq, isSafeInboundAutoReply, isSafeUnknownContactAcknowledgement } from "./inboundPolicy";
 
 test("routine factual FAQ questions are eligible for knowledge-grounded auto-reply", () => {
   assert.equal(isRoutineInboundFaq("What services do you offer?"), true);
@@ -37,4 +37,16 @@ test("commercial, sensitive and opt-out messages require founder review", () => 
   assert.equal(isSafeInboundAutoReply("Can we schedule a call tomorrow?"), false);
   assert.equal(isSafeInboundAutoReply("How did you get my number?"), false);
   assert.equal(isSafeInboundAutoReply("Can you explain the legal structure of this investment?"), false);
+});
+
+test("unknown-contact acknowledgement allows only short neutral greetings and interest", () => {
+  assert.equal(isSafeUnknownContactAcknowledgement("Hello"), true);
+  assert.equal(isSafeUnknownContactAcknowledgement("Good morning!"), true);
+  assert.equal(isSafeUnknownContactAcknowledgement("I'm interested."), true);
+  assert.equal(isSafeUnknownContactAcknowledgement("How much does it cost?"), false);
+  assert.equal(isSafeUnknownContactAcknowledgement("Please send a proposal"), false);
+  assert.equal(isSafeUnknownContactAcknowledgement("Stop"), false);
+  assert.equal(isSafeUnknownContactAcknowledgement("Can we book a meeting?"), false);
+  assert.equal(isSafeUnknownContactAcknowledgement("x".repeat(81)), false);
+  assert.equal(isSafeUnknownContactAcknowledgement(""), false);
 });
