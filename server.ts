@@ -819,7 +819,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
           }
           try {
             const profile = await researchProspectCompany({ companyName, contactName: lead.name, city: String((lead as any).city || (lead as any).location || "Nigeria"), industry: lead.clientType || "Real Estate" });
-            if (profile.status === "insufficient" || profile.sources.length < 2) {
+            if (profile.status !== "verified" || profile.sources.length < 2) {
               results[index] = { staged: [], skipped: [companyName + ": public research did not return enough attributable evidence. No URLs or observations were guessed."] };
               continue;
             }
