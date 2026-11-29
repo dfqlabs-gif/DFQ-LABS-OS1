@@ -2,7 +2,7 @@ export interface WebSearchResult {
   title: string;
   url: string;
   snippet: string;
-  provider: "brave" | "tavily";
+  provider: "brave" | "tavily" | "google_grounding";
 }
 
 export interface WebSearchConfig {
