@@ -5,6 +5,7 @@ export interface ProspectResearchProfile {
   status: "verified" | "partial" | "insufficient";
   confidence: "high" | "medium" | "low";
   summary: string;
+  pageEvidence: string;
   website: string | null;
   instagram: string | null;
   linkedin: string | null;
@@ -30,6 +31,38 @@ function hostOf(value: string): string {
 }
 function isHttp(value: string): boolean {
   try { const u = new URL(value); return u.protocol === "https:" || u.protocol === "http:"; } catch { return false; }
+}
+
+function isSafePublicHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.includes(":")) return false;
+  const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ip) return true;
+  const a = Number(ip[1]), b = Number(ip[2]);
+  return !(a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224);
+}
+
+async function fetchWebsiteEvidence(url: string, fetchImpl: typeof fetch): Promise<string> {
+  if (!isHttp(url)) return "";
+  const original = new URL(url);
+  if (!isSafePublicHost(original.hostname)) return "";
+  try {
+    const response = await fetchImpl(url, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; DFQLabsProspectResearch/1.0)", Accept: "text/html,text/plain" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(12000),
+    });
+    const finalUrl = new URL(response.url || url);
+    if (!response.ok || hostOf(finalUrl.toString()) !== hostOf(url) || !isSafePublicHost(finalUrl.hostname)) return "";
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("text/html") && !contentType.includes("text/plain")) return "";
+    const raw = (await response.text()).slice(0, 1_000_000);
+    const title = (raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || finalUrl.pathname || finalUrl.host).replace(/<[^>]+>/g, " ").trim();
+    const body = raw.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/\s+/g, " ").trim();
+    return ("Page title: " + title + "\nPage URL: " + finalUrl.toString() + "\nVisible page text: " + body).slice(0, 8000);
+  } catch {
+    return "";
+  }
 }
 function scoreResult(company: string, item: WebSearchResult): number {
   const wanted = tokens(company);
@@ -96,9 +129,10 @@ export async function researchProspectCompany(input: {
   const mediumConfidence = strongEvidenceCount >= 2;
   const confidence = highConfidence ? "high" : mediumConfidence ? "medium" : "low";
   const status = highConfidence ? "verified" : mediumConfidence ? "partial" : "insufficient";
-  const summary = sources.slice(0, 5).map(source => source.title + ": " + source.excerpt).join("\n").slice(0, 5000);
+  const pageEvidence = links.website ? await fetchWebsiteEvidence(links.website, input.fetchImpl || fetch) : "";
+  const summary = [sources.slice(0, 5).map(source => source.title + ": " + source.excerpt).join("\n"), pageEvidence].filter(Boolean).join("\n\n").slice(0, 10000);
   return {
-    companyName, status, confidence, summary,
+    companyName, status, confidence, summary, pageEvidence,
     website: links.website || null, instagram: links.instagram || null,
     linkedin: links.linkedin || null, facebook: links.facebook || null,
     sources, queries: search.queries, researchedAt: new Date().toISOString(),
