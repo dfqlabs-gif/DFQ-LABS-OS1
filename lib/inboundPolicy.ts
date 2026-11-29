@@ -19,3 +19,13 @@ export function isSafeInboundAutoReply(text: string): boolean {
   if (isRoutineInboundFaq(value)) return true;
   return /^(?:hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you|okay|ok|noted|great|sounds good|we are interested|i am interested|i'm interested|interested|tell me more|please share|send me (?:more )?details|share (?:the )?details|go ahead|yes|sure|alright|understood)\b/i.test(value);
 }
+
+
+/** Unknown senders receive only a neutral acknowledgement for a small set of
+ * unambiguous greetings. No factual, commercial, or commitment response is
+ * generated until the sender is identified and a founder reviews the thread. */
+export function isSafeUnknownContactAcknowledgement(text: string): boolean {
+  const value = String(text || "").trim();
+  if (value.length < 2 || value.length > 80) return false;
+  return /^(?:hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you|i am interested|i'm interested|interested)[!.?]*$/i.test(value);
+}
