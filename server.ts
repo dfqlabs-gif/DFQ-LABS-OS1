@@ -812,7 +812,10 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
           lead.nextAction ? "Recorded context: " + String(lead.nextAction).slice(0,300) : "",
         ].filter(Boolean).join("\n");
         if (valueFirst) {
-          const companyName = String(lead.company || "").trim();
+          const recordedCompany = String(lead.company || "").trim();
+          const companyPlaceholder = !recordedCompany || /^(unknown company|unknown|n\/a|not available|unassigned|none)$/i.test(recordedCompany);
+          const nameLooksLikeBrand = /\b(?:homes|properties|property|realty|estates|developers|development|real estate|residences|luxury|capital|ventures|group|limited|ltd|plc)\b/i.test(String(lead.name || ""));
+          const companyName = companyPlaceholder && nameLooksLikeBrand ? String(lead.name || "").trim() : recordedCompany;
           if (!companyName || /^(unknown company|unknown|n\/a|not available|unassigned|none)$/i.test(companyName)) {
             results[index] = { staged: [], skipped: [(lead.name || lead.id) + ": company identity is missing or ambiguous; public research cannot safely identify the business."] };
             continue;
@@ -823,7 +826,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
               results[index] = { staged: [], skipped: [companyName + ": public research did not return enough attributable evidence. No URLs or observations were guessed."] };
               continue;
             }
-            const enriched: Lead = { ...lead, website: profile.website || lead.website || "", instagram: profile.instagram || lead.instagram || "", linkedin: profile.linkedin || lead.linkedin || "", researchProfile: profile as any, notes: [lead.notes || "", "PUBLIC COMPANY RESEARCH (" + profile.confidence.toUpperCase() + " confidence, " + profile.researchedAt + "):", profile.summary, "Sources: " + profile.sources.map(source => source.url).join(" | ")].filter(Boolean).join("\n").slice(0,12000) } as Lead;
+            const enriched: Lead = { ...lead, company: companyPlaceholder ? companyName : lead.company, website: profile.website || lead.website || "", instagram: profile.instagram || lead.instagram || "", linkedin: profile.linkedin || lead.linkedin || "", researchProfile: profile as any, notes: [lead.notes || "", "PUBLIC COMPANY RESEARCH (" + profile.confidence.toUpperCase() + " confidence, " + profile.researchedAt + "):", profile.summary, "Sources: " + profile.sources.map(source => source.url).join(" | ")].filter(Boolean).join("\n").slice(0,12000) } as Lead;
             await db.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(enriched), lead.id]);
             const findings = profile.sources.map((item, i) => "[" + (i + 1) + "] " + item.title + "\nURL: " + item.url + "\nObserved indexed excerpt: " + item.excerpt).join("\n\n");
             evidence += "\n\nCOMPANY RESEARCH PROFILE (" + profile.status + ", " + profile.confidence + " confidence):\nWebsite: " + (profile.website || "Not verified") + "\nInstagram: " + (profile.instagram || "Not verified") + "\nLinkedIn: " + (profile.linkedin || "Not verified") + "\nSummary:\n" + profile.summary + "\nPublic research sources:\n" + findings;
