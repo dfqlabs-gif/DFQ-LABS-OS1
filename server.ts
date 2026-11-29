@@ -918,6 +918,13 @@ async function sendTelegramPendingApprovals(chatId: string, limit = 8): Promise<
           approvedDraft.slice(0, 2400),
           row.reasoning ? "" : "",
           row.reasoning ? "🧠 STRATEGY\n" + String(row.reasoning).slice(0, 350) : "",
+          ...(row.metadata?.researchProfile ? [
+            "🏢 COMPANY RESEARCH (" + String(row.metadata.researchProfile.confidence || "unrated").toUpperCase() + " confidence)",
+            "Website: " + String(row.metadata.researchProfile.website || "Not verified"),
+            "Instagram: " + String(row.metadata.researchProfile.instagram || "Not verified"),
+            "LinkedIn: " + String(row.metadata.researchProfile.linkedin || "Not verified"),
+            "Findings: " + String(row.metadata.researchProfile.summary || "").slice(0, 750),
+          ] : []),
           ...(Array.isArray(row.metadata?.researchSources) && row.metadata.researchSources.length
             ? ["🔎 RESEARCH SOURCES", ...row.metadata.researchSources.slice(0, 3).map((source: any) => String(source.title || "Source") + "\n" + String(source.url || ""))]
             : []),
@@ -968,6 +975,15 @@ async function handleTelegramQueueCallback(callback: any): Promise<void> {
       await client.query("COMMIT");
       await managerTelegramReply(chatId, "Rejected — prospect record " + String(item.lead_id || queueId) + ". That message will not be sent.");
       return;
+    }
+    if (["outreach_dm","value_dm","follow_up"].includes(item.action_type)) {
+      const gate = validateOutboundPolicy(String(item.draft_content || ""), { messageType: String(item.metadata?.messageType || item.metadata?.message_type || ""), actionType: String(item.action_type || ""), explicitProspectRequest: item.metadata?.explicitProspectRequest === true, prospectRequestEvidence: String(item.metadata?.prospectRequestEvidence || "") });
+      if (!gate.allowed) {
+        await client.query("UPDATE agent_queue SET status='rejected', reviewed_by='telegram-founder', reviewed_at=NOW(), updated_at=NOW(), error_log=$1 WHERE id=$2", [gate.reason + " Regenerate this legacy draft; it was not sent.", queueId]);
+        await client.query("COMMIT");
+        await managerTelegramReply(chatId, "I blocked this draft under the updated messaging policy. It will not be sent. Please regenerate it using the new value-first rules.\n\n" + gate.reason);
+        return;
+      }
     }
     if (item.lead_id) {
       const control = await client.query("SELECT do_not_contact FROM agent_contact_controls WHERE lead_id=$1 FOR UPDATE", [item.lead_id]);
