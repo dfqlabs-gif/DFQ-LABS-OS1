@@ -8,6 +8,9 @@ test("company-name research finds public site and social profiles without a CRM 
     city: "Abuja",
     env: { WEB_SEARCH_PROVIDER_ORDER: "tavily", TAVILY_API_KEY: "test" },
     fetchImpl: async (_input, init) => {
+      if (String(_input).startsWith("https://examplegardens.ng/")) {
+        return new Response("<html><title>Example Gardens Projects</title><body>Residential projects in Abuja. Project pages list unit types and amenities but do not show dated construction progress updates.</body></html>", { status: 200, headers: { "content-type": "text/html" } });
+      }
       const body = JSON.parse(String(init?.body));
       assert.equal(body.include_answer, false);
       return new Response(JSON.stringify({ results: [
@@ -21,6 +24,7 @@ test("company-name research finds public site and social profiles without a CRM 
   assert.equal(profile.website, "https://examplegardens.ng/projects");
   assert.match(profile.instagram || "", /instagram\.com/);
   assert.ok(profile.sources.length >= 2);
+  assert.match(profile.pageEvidence, /construction progress updates/);
 });
 
 test("company research does not promote unrelated same-category results", async () => {
