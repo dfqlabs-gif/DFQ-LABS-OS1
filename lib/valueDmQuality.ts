@@ -33,11 +33,10 @@ export function qualifyProspectPageResearch(pageUrl: string, results: PublicRese
   if (!/^https?:$/i.test(new URL(pageUrl).protocol)) {
     return { qualified: false, usable: [], reason: "The recorded prospect page URL is not public HTTP(S)." };
   }
-  const targetDomain = registrableHost(targetHost);
   const usable = (results || []).filter(item => {
     try {
       const url = new URL(String(item.url || ""));
-      const sameDomain = registrableHost(url.hostname) === targetDomain;
+      const sameDomain = sameProspectHost(url.hostname, targetHost);
       return sameDomain && tokens(String(item.title || "") + " " + String(item.snippet || "")).length >= 8;
     } catch { return false; }
   }).slice(0, 5);
