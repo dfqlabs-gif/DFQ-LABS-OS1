@@ -28,7 +28,7 @@ import { classifyInboundCommercialSignal } from "./lib/inboundAlerts";
 import { searchWebWithFallback } from "./lib/webSearch";
 import { configuredFallbackProviders, generateWithCompatibleProvider } from "./lib/aiProviders";
 import { chooseOutboundMessageType, ensureProspectGreeting, hasSameDayContactIdentity, isSameLagosDay, latestOutboundTouch } from "./lib/outreachPolicy";
-import { isRoutineInboundFaq, isSafeInboundAutoReply } from "./lib/inboundPolicy";
+import { isRoutineInboundFaq, isSafeInboundAutoReply, isSafeUnknownContactAcknowledgement } from "./lib/inboundPolicy";
 import { parseManagerIntent } from "./lib/managerIntent";
 import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle, validateGeneratedLinkedInDraft } from "./lib/linkedin";
 
@@ -226,7 +226,60 @@ async function handleWhatsAppInbound(message: WhatsAppInbound): Promise<void> {
       "Inbound WhatsApp message received from an identity that could not be matched to an existing CRM lead. If WhatsApp supplied only a privacy-preserving LID, no phone number is inferred; founder review is required to identify the contact.",
       `whatsapp-inbound:${message.messageId}`,
     ]);
-    await db.query("INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'system:inbox_sync','whatsapp_inbound_unmatched',$2::jsonb)", [randomUUID(), JSON.stringify({ phone: message.phone, messageId: message.messageId, optedOut: containsExplicitOptOut([message.text]) })]);
+    await db.query("INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'system:inbox_sync','whatsapp_inbound_unmatched',$2::jsonb)", [randomUUID(), JSON.stringify({ phone: message.phone, remoteJid: message.remoteJid, messageId: message.messageId, optedOut: containsExplicitOptOut([message.text]) })]);
+
+    // Every unknown sender is escalated to the founder. LID-only identities
+    // remain review-only: no phone is inferred and no automated reply is sent.
+    await sendFounderEventAlert(
+      "whatsapp-unmatched:" + message.messageId,
+      "whatsapp_unknown_contact_alert_sent",
+      [
+        "UNKNOWN WHATSAPP CONTACT — FOUNDER REVIEW",
+        "",
+        "Sender: " + (message.phone || "Unresolved WhatsApp identity (LID)"),
+        "WhatsApp display name: " + (message.pushName || "Not provided"),
+        "Identity: " + (message.phone ? "Phone number received; no CRM match." : "Privacy-preserving LID; phone number unavailable."),
+        "",
+        "MESSAGE",
+        message.text.slice(0, 1200),
+        "",
+        "Harry has stored this message in the inbound review queue. No CRM lead was created and no commercial response was sent."
+      ].join("\\n"),
+    ).catch(error => console.error("Unknown WhatsApp sender alert failed:", String(error?.message || error).slice(0, 200)));
+
+    // One neutral acknowledgement is allowed only for a verified phone JID,
+    // a tightly allowlisted greeting/interest message, enabled inbound replies,
+    // and no explicit opt-out. Never acknowledge unresolved LIDs.
+    if (message.phone && message.remoteJid.endsWith("@s.whatsapp.net") &&
+        !containsExplicitOptOut([message.text]) &&
+        isSafeUnknownContactAcknowledgement(message.text)) {
+      try {
+        const configResult = await db.query("SELECT inbound_auto_reply_enabled FROM agent_config WHERE id=1");
+        const event = await db.query("SELECT metadata FROM agent_whatsapp_events WHERE id=$1", [message.messageId]);
+        const alreadyAcknowledged = Boolean(event.rows[0]?.metadata?.unknownContactAcknowledgedAt);
+        if (configResult.rows[0]?.inbound_auto_reply_enabled && !alreadyAcknowledged) {
+          await whatsappBridge.sendText(
+            message.phone,
+            "Thanks for reaching out to DFQLABS. We've received your message and will review it. A team member will get back to you shortly."
+          );
+          await db.query(
+            "UPDATE agent_whatsapp_events SET metadata=COALESCE(metadata,'{}'::jsonb) || $2::jsonb WHERE id=$1",
+            [message.messageId, JSON.stringify({ unknownContactAcknowledgedAt: new Date().toISOString() })],
+          );
+          await db.query(
+            "INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'system:inbox_sync','unknown_contact_acknowledgement_sent',$2::jsonb)",
+            [randomUUID(), JSON.stringify({ messageId: message.messageId, phone: message.phone })],
+          );
+        }
+      } catch (error: any) {
+        console.error("Unknown WhatsApp acknowledgement failed:", String(error?.message || error).slice(0, 250));
+        await sendFounderEventAlert(
+          "whatsapp-unknown-ack-failed:" + message.messageId,
+          "whatsapp_unknown_ack_failure_alert_sent",
+          "UNKNOWN CONTACT ACKNOWLEDGEMENT FAILED\\nSender: " + message.phone + "\\nMessage: " + message.text.slice(0, 500) + "\\nReason: " + String(error?.message || error).slice(0, 250)
+        ).catch(() => {});
+      }
+    }
     return;
   }
 
