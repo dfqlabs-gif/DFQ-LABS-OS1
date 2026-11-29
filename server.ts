@@ -2606,6 +2606,14 @@ async function dispatchApprovedQueue(): Promise<void> {
 
     const messageType = String(claimedItem.metadata?.messageType ||
       (claimedItem.action_type === "value_dm" ? "VALUE_DM" : claimedItem.action_type === "outreach_dm" ? "INTRODUCTION_DM" : "FOLLOW_UP")) as MessageType;
+    const outboundGate = validateOutboundPolicy(String(claimedItem.draft_content || ""), { messageType, actionType: String(claimedItem.action_type || ""), explicitProspectRequest: claimedItem.metadata?.explicitProspectRequest === true, prospectRequestEvidence: String(claimedItem.metadata?.prospectRequestEvidence || "") });
+    if (!outboundGate.allowed) {
+      await client.query("UPDATE agent_queue SET status='rejected', error_log=$1, updated_at=NOW() WHERE id=$2", [outboundGate.reason + " Legacy draft requires regeneration; no WhatsApp message was sent.", claimedItem.id]);
+      await client.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,'system:outbound-policy','outbound_policy_blocked',$2,$3::jsonb)", [randomUUID(), claimedItem.id, JSON.stringify({ violations: outboundGate.violations })]);
+      await client.query("COMMIT");
+      shouldDrainQueue = true;
+      return;
+    }
     const outbound = newOutboundMessage({
       leadId: lead.id,
       userId: "DFQLABS AI",
