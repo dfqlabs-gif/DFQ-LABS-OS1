@@ -81,6 +81,7 @@ export async function researchProspectCompany(input: {
   industry?: string;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
+  search?: (queries: string[]) => Promise<{ results: WebSearchResult[]; provider: string; queries: string[] }>;
 }): Promise<ProspectResearchProfile> {
   const companyName = String(input.companyName || "").trim().slice(0, 180);
   if (!companyName || /^(unknown company|unknown|n\/a|not available|unassigned|none)$/i.test(companyName)) {
@@ -93,7 +94,7 @@ export async function researchProspectCompany(input: {
     "\"" + companyName.replace(/"/g, "") + "\" LinkedIn property Nigeria",
     "\"" + companyName.replace(/"/g, "") + "\" website projects developments",
   ];
-  const search = await searchWebWithFallback(queries, input.env, input.fetchImpl);
+  const search = input.search ? await input.search(queries) : await searchWebWithFallback(queries, input.env, input.fetchImpl);
   const ranked = search.results
     .filter(item => isHttp(item.url))
     .map(item => ({ item, score: scoreResult(companyName, item) }))
