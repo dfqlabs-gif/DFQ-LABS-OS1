@@ -916,6 +916,9 @@ async function sendTelegramPendingApprovals(chatId: string, limit = 8): Promise<
           approvedDraft.slice(0, 2400),
           row.reasoning ? "" : "",
           row.reasoning ? "🧠 STRATEGY\n" + String(row.reasoning).slice(0, 350) : "",
+          ...(Array.isArray(row.metadata?.researchSources) && row.metadata.researchSources.length
+            ? ["🔎 RESEARCH SOURCES", ...row.metadata.researchSources.slice(0, 3).map((source: any) => String(source.title || "Source") + "\n" + String(source.url || ""))]
+            : []),
           "",
           "🔐 Approving sends this exact version. Editing requires a fresh approval.",
           "Reference: " + row.id,
@@ -2300,6 +2303,11 @@ app.post("/api/agents/generate", async (req, res) => {
             continue;
           }
         }
+        const researchSources = typeof task === "string"
+          ? [...task.matchAll(/\\[\\d+\\]\\s+([^\\n]+)\\nURL:\\s+([^\\n]+)\\nObserved indexed excerpt:\\s+([^\\n]+)/g)]
+              .slice(0, 5)
+              .map(match => ({ title: String(match[1]).slice(0, 180), url: String(match[2]).slice(0, 500), excerpt: String(match[3]).slice(0, 500) }))
+          : [];
         const id = randomUUID();
         const idempotencyKey = "agent-draft:" + leadId + ":" + actionType + ":" + new Date().toISOString().slice(0,10);
         const saved = await db.query(`
@@ -2309,7 +2317,7 @@ app.post("/api/agents/generate", async (req, res) => {
           RETURNING *
         `, [
           id, leadId, actionType, draft,
-          JSON.stringify({ company: lead.company, contact_name: lead.name, messageType: effectiveMessageType, message_type: effectiveMessageType, model: GEMINI_MODEL, chronologyAware: true }),
+          JSON.stringify({ company: lead.company, contact_name: lead.name, messageType: effectiveMessageType, message_type: effectiveMessageType, model: GEMINI_MODEL, chronologyAware: true, researchSources }),
           String(brain.reasoningSummary || brain.recommendedAction || "Generated from the authoritative CRM record and conversation history.").slice(0,5000),
           idempotencyKey, agentName
         ]);
