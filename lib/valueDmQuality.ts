@@ -15,9 +15,14 @@ function tokens(value: string): string[] {
   return String(value || "").toLowerCase().match(/[a-z0-9]{4,}/g)?.filter(token => !STOP_WORDS.has(token)) || [];
 }
 
-function registrableHost(hostname: string): string {
-  const parts = hostname.toLowerCase().replace(/^www\./, "").split(".");
-  return parts.length > 2 ? parts.slice(-2).join(".") : parts.join(".");
+function normalizedHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/^www\./, "");
+}
+
+function sameProspectHost(sourceHost: string, targetHost: string): boolean {
+  const source = normalizedHost(sourceHost);
+  const target = normalizedHost(targetHost);
+  return source === target || source.endsWith("." + target) || target.endsWith("." + source);
 }
 
 /** Only accept research that actually resolves to the prospect's recorded public page/domain. */
