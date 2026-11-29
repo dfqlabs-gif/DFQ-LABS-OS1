@@ -92,9 +92,11 @@ export async function researchProspectCompany(input: {
     excerpt: item.snippet.slice(0, 1000), provider: item.provider,
   }));
   const verifiedSignalCount = Number(!!links.website) + Number(!!links.instagram) + Number(!!links.linkedin) + Number(!!links.facebook);
-  const highConfidence = verifiedSignalCount >= 2 && selected.some(item => scoreResult(companyName, item) >= 7);
-  const confidence = highConfidence ? "high" : selected.length >= 2 ? "medium" : "low";
-  const status = highConfidence ? "verified" : selected.length ? "partial" : "insufficient";
+  const strongEvidenceCount = ranked.filter(row => row.score >= Math.max(5, companyTokens.length * 2)).length;
+  const highConfidence = verifiedSignalCount >= 2 && strongEvidenceCount >= 2;
+  const mediumConfidence = strongEvidenceCount >= 2;
+  const confidence = highConfidence ? "high" : mediumConfidence ? "medium" : "low";
+  const status = highConfidence ? "verified" : mediumConfidence ? "partial" : "insufficient";
   const summary = sources.slice(0, 5).map(source => source.title + ": " + source.excerpt).join("\n").slice(0, 5000);
   return {
     companyName, status, confidence, summary,
