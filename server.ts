@@ -2296,7 +2296,7 @@ app.post("/api/agents/generate", async (req, res) => {
         const draft = String(brain.message || "").trim();
         if (!draft) throw new Error("Sales Brain returned an empty draft");
         const inboundThread = [lead.prospectInitialResponse || "", lead.prospectLatestResponse || "", ...(Array.isArray(lead.conversationLog) ? lead.conversationLog.filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply").map((entry: any) => entry.text || "") : [])].filter(Boolean);
-        const explicitRequest = inboundThread.find((text: string) => /\b(?:please|kindly|yes|sure|send|share|forward|prepare|do)\b.{0,100}\b(?:audit|breakdown|review|proposal|report)\b|\b(?:audit|breakdown|review|proposal|report)\b.{0,100}\b(?:send|share|forward|prepare|please)\b/i.test(text)) || "";
+        const explicitRequest = inboundThread.find((text: string) => !/\b(?:do not|don\x27t|not interested|never|stop|no thanks|no longer)\b/i.test(text) && /\b(?:please|kindly|yes|sure|send|share|forward|prepare|do)\b.{0,100}\b(?:audit|breakdown|review|proposal|report)\b|\b(?:audit|breakdown|review|proposal|report)\b.{0,100}\b(?:send|share|forward|prepare|please)\b/i.test(text)) || "";
         const policy = validateOutboundPolicy(draft, { messageType: effectiveMessageType, actionType, explicitProspectRequest: !!explicitRequest, prospectRequestEvidence: explicitRequest });
         if (!policy.allowed) { skipped.push((lead.company || lead.name || leadId) + ": outbound policy blocked the draft — " + policy.reason); continue; }
         if (typeof task === "string" && task.startsWith("VALUE-FIRST RELATIONSHIP NURTURE")) {
