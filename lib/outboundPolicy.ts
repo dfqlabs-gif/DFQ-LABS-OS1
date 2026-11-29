@@ -7,11 +7,11 @@ export interface OutboundPolicyContext {
 export interface OutboundPolicyResult { allowed: boolean; violations: string[]; reason: string; }
 
 const FORBIDDEN_PATTERNS: Array<[string, RegExp]> = [
-  ["audit offer", /\b(?:free\s+)?(?:quick\s+)?(?:two[- ]minute|2[- ]minute|short|complimentary|strategic|content|page|profile)?\s*audit\b/i],
+  ["audit/review offer", /\b(?:free\s+)?(?:quick\s+)?(?:two[- ]minute|2[- ]minute|short|complimentary|strategic|content|page|profile)?\s*(?:audit|review)\b/i],
   ["breakdown offer", /\b(?:quick\s+)?breakdown\b/i],
-  ["permission ask", /\b(?:would you like|can i send|may i send|shall i send|would it help if|are you open to|would you be open to|can i share|may i share)\b/i],
-  ["sales pitch", /\b(?:our services|our agency|we offer|we help brands|work with us|hire us|our package|our packages|book a call|schedule a call|consultation|proposal)\b/i],
-  ["call to action", /\b(?:let me know if|reply (?:here|to this)|dm me|contact me|reach out|send me a message|click the link|visit our website)\b/i],
+  ["permission ask", /\b(?:would you like|would you be interested|can i|may i|shall i|should i|do you want me to|want me to|if you(?:\x27d| would) like|if you want|would it help if|would it be useful to|are you open to|would you be open to|can i share|may i share)\b/i],
+  ["sales pitch", /\b(?:our services|our service|our agency|our team|our solutions|we offer|we provide|we help|we work with|we specialise|we specialize|we partner with|work with us|hire us|our package|our packages|book a call|schedule a call|consultation|proposal)\b/i],
+  ["call to action", /\b(?:let me know|reply (?:here|to this)|dm me|message me|contact me|reach out|send me a message|feel free to|click the link|visit our website)\b/i],
 ];
 const QUESTION_END = /\?\s*$/;
 const LINK = /https?:\/\//i;
