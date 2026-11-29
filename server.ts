@@ -823,7 +823,36 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
             continue;
           }
           try {
-            const profile = await researchProspectCompany({ companyName, contactName: lead.name, city: String((lead as any).city || (lead as any).location || "Nigeria"), industry: lead.clientType || "Real Estate" });
+            const profile = await researchProspectCompany({
+              companyName,
+              contactName: lead.name,
+              city: String((lead as any).city || (lead as any).location || "Nigeria"),
+              industry: lead.clientType || "Real Estate",
+              search: async (queries) => {
+                try {
+                  return await searchWebWithFallback(queries);
+                } catch (providerError) {
+                  const apiKey = getGeminiApiKey();
+                  if (!apiKey) throw providerError;
+                  const ai = new GoogleGenAI({ apiKey });
+                  const response = await ai.models.generateContent({
+                    model: process.env.GEMINI_SCOUT_MODEL || GEMINI_MODEL,
+                    contents: "Use Google Search to research the real-world business identity and public website/social profiles for " + companyName + " in " + String((lead as any).city || (lead as any).location || "Nigeria") + ". Search its exact name and likely official website, Instagram and LinkedIn pages. Summarize what the business does and list only pages actually returned by search. Do not invent URLs or facts.",
+                    config: { tools: [{ googleSearch: {} }], maxOutputTokens: 2500, temperature: 0.1 } as any,
+                  });
+                  const metadata: any = response.candidates?.[0]?.groundingMetadata || {};
+                  const snippet = String(response.text || "").slice(0, 1200);
+                  const results = (metadata.groundingChunks || []).map((chunk: any) => ({
+                    title: String(chunk.web?.title || "").slice(0, 200),
+                    url: String(chunk.web?.uri || ""),
+                    snippet: String(chunk.web?.text || snippet).slice(0, 1200),
+                    provider: "google_grounding" as const,
+                  })).filter((item: any) => /^https?:\/\//i.test(item.url));
+                  if (!results.length) throw new Error("Google Search grounding returned no cited public pages.");
+                  return { results, provider: "google_grounding", queries };
+                }
+              },
+            });
             if (profile.status !== "verified" || profile.sources.length < 2) {
               results[index] = { staged: [], skipped: [companyName + ": public research did not return enough attributable evidence. No URLs or observations were guessed."] };
               continue;
