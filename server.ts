@@ -30,6 +30,7 @@ import { configuredFallbackProviders, generateWithCompatibleProvider } from "./l
 import { chooseOutboundMessageType, ensureProspectGreeting, hasSameDayContactIdentity, isSameLagosDay, latestOutboundTouch } from "./lib/outreachPolicy";
 import { isRoutineInboundFaq, isSafeInboundAutoReply, isSafeUnknownContactAcknowledgement } from "./lib/inboundPolicy";
 import { parseManagerIntent } from "./lib/managerIntent";
+import { qualifyProspectPageResearch, validateValueDmDraft } from "./lib/valueDmQuality";
 import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle, validateGeneratedLinkedInDraft } from "./lib/linkedin";
 
 dotenv.config();
@@ -818,14 +819,15 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
             const research = await searchWebWithFallback([
               '"' + String(lead.company || lead.name || "").replace(/"/g, "") + '" ' + pageUrl + ' real estate property content projects',
             ]);
-            const findings = research.results.slice(0, 5).map((item, i) =>
-              "[" + (i + 1) + "] " + item.title + "\nURL: " + item.url + "\nObserved indexed excerpt: " + item.snippet
-            ).join("\n\n");
-            if (findings.length < 40) {
-              results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": public page research returned no usable evidence; skipped rather than guessing."] };
+            const qualifiedResearch = qualifyProspectPageResearch(pageUrl, research.results || []);
+            if (!qualifiedResearch.qualified) {
+              results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": " + qualifiedResearch.reason + " Skipped rather than guessing."] };
               continue;
             }
-            evidence += "\n\nPublicly indexed page research (source URLs and snippets):\n" + findings;
+            const findings = qualifiedResearch.usable.map((item, i) =>
+              "[" + (i + 1) + "] " + item.title + "\nURL: " + item.url + "\nObserved indexed excerpt: " + item.snippet
+            ).join("\n\n");
+            evidence += "\n\nProspect-domain research (verified source URLs and indexed excerpts):\n" + findings;
           } catch (researchError: any) {
             results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": page research unavailable (" + String(researchError?.message || "search failed").slice(0,100) + "); skipped."] };
             continue;
@@ -2291,6 +2293,13 @@ app.post("/api/agents/generate", async (req, res) => {
         );
         const draft = String(brain.message || "").trim();
         if (!draft) throw new Error("Sales Brain returned an empty draft");
+        if (typeof task === "string" && task.startsWith("VALUE-FIRST RELATIONSHIP NURTURE")) {
+          const quality = validateValueDmDraft(draft, task, String(lead.company || lead.name || ""));
+          if (!quality.valid) {
+            skipped.push((lead.company || lead.name || leadId) + ": value-DM quality gate rejected draft — " + quality.reason);
+            continue;
+          }
+        }
         const id = randomUUID();
         const idempotencyKey = "agent-draft:" + leadId + ":" + actionType + ":" + new Date().toISOString().slice(0,10);
         const saved = await db.query(`
