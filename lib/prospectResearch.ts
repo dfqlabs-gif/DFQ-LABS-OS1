@@ -36,7 +36,7 @@ function scoreResult(company: string, item: WebSearchResult): number {
   const haystack = (item.title + " " + item.snippet + " " + item.url).toLowerCase();
   if (!wanted.length) return 0;
   const matches = wanted.filter(token => haystack.includes(token)).length;
-  const phrase = company.trim().length >= 4 && haystack.includes(company.trim().toLowerCase()) ? 3 : 0;
+  const phrase = wanted.length > 0 && wanted.every(token => haystack.includes(token)) ? 3 : 0;
   const realEstate = /real estate|property|properties|developer|development|realtor|broker|architecture|construction|homes|residential|commercial|land|estate/.test(haystack) ? 1 : 0;
   return matches * 2 + phrase + realEstate;
 }
@@ -92,8 +92,10 @@ export async function researchProspectCompany(input: {
     excerpt: item.snippet.slice(0, 1000), provider: item.provider,
   }));
   const verifiedSignalCount = Number(!!links.website) + Number(!!links.instagram) + Number(!!links.linkedin) + Number(!!links.facebook);
-  const strongEvidenceCount = ranked.filter(row => row.score >= Math.max(5, companyTokens.length * 2)).length;
-  const highConfidence = verifiedSignalCount >= 2 && strongEvidenceCount >= 2;
+  const strongEvidence = ranked.filter(row => row.score >= Math.max(5, companyTokens.length * 2));
+  const strongEvidenceCount = strongEvidence.length;
+  const independentDomainCount = new Set(strongEvidence.map(row => hostOf(row.item.url)).filter(Boolean)).size;
+  const highConfidence = verifiedSignalCount >= 2 && strongEvidenceCount >= 2 && independentDomainCount >= 2;
   const mediumConfidence = strongEvidenceCount >= 2;
   const confidence = highConfidence ? "high" : mediumConfidence ? "medium" : "low";
   const status = highConfidence ? "verified" : mediumConfidence ? "partial" : "insufficient";
