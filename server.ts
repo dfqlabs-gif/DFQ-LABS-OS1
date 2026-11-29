@@ -31,6 +31,8 @@ import { chooseOutboundMessageType, ensureProspectGreeting, hasSameDayContactIde
 import { isRoutineInboundFaq, isSafeInboundAutoReply, isSafeUnknownContactAcknowledgement } from "./lib/inboundPolicy";
 import { parseManagerIntent } from "./lib/managerIntent";
 import { qualifyProspectPageResearch, validateValueDmDraft } from "./lib/valueDmQuality";
+import { researchProspectCompany } from "./lib/prospectResearch";
+import { validateOutboundPolicy } from "./lib/outboundPolicy";
 import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle, validateGeneratedLinkedInDraft } from "./lib/linkedin";
 
 dotenv.config();
@@ -810,26 +812,23 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
           lead.nextAction ? "Recorded context: " + String(lead.nextAction).slice(0,300) : "",
         ].filter(Boolean).join("\n");
         if (valueFirst) {
-          const pageUrl = String(lead.instagram || lead.website || lead.linkedin || "").trim();
-          if (!pageUrl || !/^https?:\/\//i.test(pageUrl)) {
-            results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": no verifiable public page URL is recorded; skipped rather than inventing a page observation."] };
+          const companyName = String(lead.company || "").trim();
+          if (!companyName || /^(unknown company|unknown|n\/a|not available|unassigned|none)$/i.test(companyName)) {
+            results[index] = { staged: [], skipped: [(lead.name || lead.id) + ": company identity is missing or ambiguous; public research cannot safely identify the business."] };
             continue;
           }
           try {
-            const research = await searchWebWithFallback([
-              '"' + String(lead.company || lead.name || "").replace(/"/g, "") + '" ' + pageUrl + ' real estate property content projects',
-            ]);
-            const qualifiedResearch = qualifyProspectPageResearch(pageUrl, research.results || []);
-            if (!qualifiedResearch.qualified) {
-              results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": " + qualifiedResearch.reason + " Skipped rather than guessing."] };
+            const profile = await researchProspectCompany({ companyName, contactName: lead.name, city: String((lead as any).city || (lead as any).location || "Nigeria"), industry: lead.clientType || "Real Estate" });
+            if (profile.status === "insufficient" || profile.sources.length < 2) {
+              results[index] = { staged: [], skipped: [companyName + ": public research did not return enough attributable evidence. No URLs or observations were guessed."] };
               continue;
             }
-            const findings = qualifiedResearch.usable.map((item, i) =>
-              "[" + (i + 1) + "] " + item.title + "\nURL: " + item.url + "\nObserved indexed excerpt: " + item.snippet
-            ).join("\n\n");
-            evidence += "\n\nProspect-domain research (verified source URLs and indexed excerpts):\n" + findings;
+            const enriched: Lead = { ...lead, website: profile.website || lead.website || "", instagram: profile.instagram || lead.instagram || "", linkedin: profile.linkedin || lead.linkedin || "", researchProfile: profile as any, notes: [lead.notes || "", "PUBLIC COMPANY RESEARCH (" + profile.confidence.toUpperCase() + " confidence, " + profile.researchedAt + "):", profile.summary, "Sources: " + profile.sources.map(source => source.url).join(" | ")].filter(Boolean).join("\n").slice(0,12000) } as Lead;
+            await db.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(enriched), lead.id]);
+            const findings = profile.sources.map((item, i) => "[" + (i + 1) + "] " + item.title + "\nURL: " + item.url + "\nObserved indexed excerpt: " + item.excerpt).join("\n\n");
+            evidence += "\n\nCOMPANY RESEARCH PROFILE (" + profile.status + ", " + profile.confidence + " confidence):\nWebsite: " + (profile.website || "Not verified") + "\nInstagram: " + (profile.instagram || "Not verified") + "\nLinkedIn: " + (profile.linkedin || "Not verified") + "\nSummary:\n" + profile.summary + "\nPublic research sources:\n" + findings;
           } catch (researchError: any) {
-            results[index] = { staged: [], skipped: [(lead.company || lead.name || lead.id) + ": page research unavailable (" + String(researchError?.message || "search failed").slice(0,100) + "); skipped."] };
+            results[index] = { staged: [], skipped: [companyName + ": public research failed (" + String(researchError?.message || "search failed").slice(0,120) + ")."] };
             continue;
           }
         }
@@ -837,7 +836,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
           leadIds: [lead.id],
           actionType,
           task: valueFirst
-            ? "VALUE-FIRST RELATIONSHIP NURTURE. Do not offer an audit, breakdown, call, meeting, or ask permission to send anything. Identify ONE concrete, verifiable gap or opportunity from the prospect-specific evidence below and give one practical recommendation they can implement immediately. No sales pitch, no CTA, no question, no request for a reply. If evidence does not support a specific observation, skip rather than guessing. Prospect-specific evidence: " + evidence
+            ? "VALUE-FIRST RELATIONSHIP NURTURE. This is an unsolicited value message, not a sales step. Do not offer or mention an audit, breakdown, review, call, meeting, proposal, service or follow-up. Do not ask permission, ask a question, request a reply, include a CTA or add a link. Use the researched company profile and public source excerpts below. Select ONE specific, verifiable content, positioning, buyer-confidence or conversion gap. Explain why it matters to this company’s real-estate buyers and give ONE concrete change the team can implement immediately. No generic advice. If research does not prove a useful observation, do not draft. Prospect-specific research evidence: " + evidence
             : undefined
         });
         results[index] = { staged: result.staged || [], skipped: result.skipped || [] };
