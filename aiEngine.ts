@@ -24,17 +24,14 @@ export const SPEAKER_RULES = `CONVERSATION RULES:
 
 // One objective per pipeline stage — never pursue more than one goal in a single response.
 // DFQ Labs sales pipeline — each stage has exactly one job.
-// The funnel: cold DM (positioning gap hook) → they reply → earn audit permission
-// → send recorded video audit → they say "let's talk" → book discovery call
-// → on the call: understand their situation, don't close, build trust
-// → proposal → close. Never skip or repeat a stage.
+// The funnel is value-led: specific public observation → practical insight → genuine conversation → prospect-requested deeper work → discovery → proposal. Never manufacture permission or pitch prematurely.
 export const STAGE_OBJECTIVES: Record<string, string> = {
-  "New": "Send the cold outreach DM. Hook: you spotted a positioning gap on their Instagram/content that's limiting the quality of buyer inquiries they attract. Ask if they'd like you to send the breakdown. Do NOT pitch services. Do NOT mention pricing. Do NOT ask for a call.",
-  "DM Sent": "Follow up on the initial DM. You already told them you spotted a positioning gap — now gently resurface it. Goal: get them to say 'yes, send it' or 'sure, why not'. Do NOT pitch services. Do NOT ask for a call.",
-  "Replied": "They replied to your outreach. Use their response to earn permission to send the free video audit. If they said 'yes, send it' or similar — confirm you're sending it. If they're curious but guarded — warm them up one more step. Do NOT pitch services. Do NOT ask for a call yet.",
-  "Audit Requested": "Send the recorded video audit you prepared for their brand. Tell them at the end of the video: if they want to go deeper, reply with 'let's talk'. Do not pitch pricing. Do not offer packages. Build trust through specificity.",
-  "Audit Delivered": "They have the audit. Your one job: get them on a discovery call. The call is free, no pressure — you just want to go deeper into what you found. If they already said 'let's talk', book the call immediately. Do NOT re-send the audit. Do NOT offer another one.",
-  "Value Given": "Same as Audit Delivered — get them on a discovery call. Do NOT restart the process.",
+  "New": "Send a value-led first touch using one verified public observation and one practical recommendation. Do NOT offer an audit or breakdown, ask permission, pitch services, mention pricing, ask a question or include a CTA.",
+  "DM Sent": "If a follow-up is genuinely due, add a new, useful insight grounded in verified context. Do not ask whether they want a breakdown, audit or call. Do not repeat the original observation or manufacture a reason to follow up.",
+  "Replied": "Answer the prospect’s actual reply. If they explicitly requested an audit, breakdown, report or other deliverable, fulfil that recorded commitment directly. Otherwise continue naturally with no unsolicited audit offer, permission ask, sales pitch or CTA.",
+  "Audit Requested": "Fulfil the prospect’s explicit request by delivering the prepared audit. Do not add an unrelated pitch, package offer or CTA. Be specific about what is included and any genuine limitations.",
+  "Audit Delivered": "They have received the requested work. Continue only from the prospect’s actual response or an agreed next step. Do not push for a discovery call unless they have indicated interest. Do NOT re-send or offer another audit.",
+  "Value Given": "Continue with useful, context-aware relationship building. Do not automatically convert a value exchange into a discovery-call pitch.",
   "Discovery Call Booked": "Call is booked. Reduce no-shows: confirm attendance, answer any pre-call nerves, build anticipation. Keep it warm and brief.",
   "Discovery Call Done": "The call happened. Reinforce what was discussed, show you understood their situation, and move toward a proposal. This is where the real conversation begins.",
   "Proposal Sent": "Proposal is out. Handle objections calmly. If they're not financially ready, hold the relationship open — some come back when they're ready. Never pressure. Never restart the cycle.",
