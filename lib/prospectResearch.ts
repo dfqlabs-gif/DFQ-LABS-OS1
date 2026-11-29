@@ -55,10 +55,10 @@ export async function researchProspectCompany(input: {
   }
   const location = String(input.city || "Nigeria").trim().slice(0, 80);
   const queries = [
-    '"' + companyName.replace(/"/g, "") + '" ' + location + " real estate company official",
-    '"' + companyName.replace(/"/g, "") + '" Instagram",
-    '"' + companyName.replace(/"/g, "") + '" LinkedIn property Nigeria",
-    '"' + companyName.replace(/"/g, "") + '" website projects developments",
+    "\"" + companyName.replace(/"/g, "") + "\" " + location + " real estate company official",
+    "\"" + companyName.replace(/"/g, "") + "\" Instagram",
+    "\"" + companyName.replace(/"/g, "") + "\" LinkedIn property Nigeria",
+    "\"" + companyName.replace(/"/g, "") + "\" website projects developments",
   ];
   const search = await searchWebWithFallback(queries, input.env, input.fetchImpl);
   const ranked = search.results
