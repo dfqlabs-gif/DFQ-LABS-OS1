@@ -2935,7 +2935,20 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
     if (priorWriterLog.rows[0]?.status === "halted_circuit_breaker") return res.status(423).json({ error: "Writer circuit breaker is active. A founder must reset it first." });
     const configResult = await db.query("SELECT brand_voice, buyer_psychology_pillars FROM agent_config WHERE id=1");
     const config = configResult.rows[0] || {};
-    const prompt = `Write a high-quality LinkedIn thought-leadership article for DFQ Labs on this topic: "${topic}". Audience: founders, CEOs and marketing leaders at real-estate developers, brokerages and architecture/construction firms in Nigeria. Position DFQ Labs as a buyer-psychology and content-intelligence authority, not a generic social media agency. Brand voice: ${config.brand_voice || "Sharp, consultative, peer-to-peer."}. Strategic pillars: ${(config.buyer_psychology_pillars || []).join("; ")}. Structure: a strong non-clickbait opening, a clear central argument, one practical example relevant to high-ticket real estate, a concise actionable framework, and a thoughtful closing question. Write a polished LinkedIn feed post of 250–350 words and NEVER exceed 2,700 characters including spaces. This is a feed post, not a native LinkedIn long-form article. Do not invent statistics, client stories, research findings, named companies or market facts. Do not make a hard sales pitch. Return only the finished post, with a compelling first line and readable LinkedIn paragraph spacing.`;
+    const recentArticles = await db.query("SELECT metadata, draft_content, status, created_at FROM agent_queue WHERE action_type='linkedin_article' ORDER BY created_at DESC LIMIT 20");
+    const editorialHistory = recentArticles.rows.map((row: any) => ({ topic: row.metadata?.topic || "Untitled", thesis: row.metadata?.thesis || "", status: row.status, excerpt: String(row.draft_content || "").slice(0, 420) }));
+    const prompt = "You are DFQLABS principal research editor, not a generic LinkedIn copywriter. Develop a distinct, defensible argument for Nigerian real-estate founders, developers, brokerage leaders and marketing directors.\n" +
+      "TOPIC: " + topic + "\nPOSITIONING: DFQLABS is a buyer-psychology and content-intelligence firm, not a social-media agency.\n" +
+      "BRAND VOICE: " + (config.brand_voice || "Sharp, analytical, consultative and commercially literate.") + "\nPILLARS: " + (config.buyer_psychology_pillars || []).join("; ") + "\n" +
+      "EDITORIAL RULES:\n1. State one precise thesis a smart property founder could disagree with; avoid generic claims such as trust matters or buyers hesitate unless you explain a non-obvious mechanism.\n" +
+      "2. Use concrete Nigerian real-estate mechanics such as off-plan risk, title confidence, construction progress, location proof, agent credibility, inventory quality or viewing-to-enquiry friction.\n" +
+      "3. Never invent a company, project, statistic, client story, buyer quote, research finding or market fact. If no evidence is supplied, label examples as illustrative scenarios.\n" +
+      "4. Explain the commercial mechanism: what buyers see, what uncertainty it creates, how that changes behaviour, and what the company should change.\n" +
+      "5. Include 2–3 concrete actions. Avoid platitudes, repeated trust/risk/discount arguments and generic advice.\n" +
+      "6. End with a decisive insight, not a question, sales CTA, audit offer, DM invitation or engagement bait.\n" +
+      "7. Make the headline, thesis, business implication and practical takeaway unmistakable.\n" +
+      "ANTI-REPETITION MEMORY — do not reuse prior theses, framing, examples, opening devices or conclusions: " + JSON.stringify(editorialHistory) + "\n" +
+      "Return only a LinkedIn feed post of 250–350 words and no more than 2,700 characters. Use readable paragraph spacing. No invented citations or numerical claims.";
     const article = (await callGemini(SYSTEM_PROMPT, prompt, GEMINI_MODEL, 3500, 0.7)).trim();
     const articleMetrics = validateGeneratedLinkedInDraft(article);
     const dateKey = new Date().toISOString().slice(0,10);
@@ -2947,7 +2960,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
       ON CONFLICT (idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key
       RETURNING *
     `, [
-      randomUUID(), article, JSON.stringify({ platform: "LinkedIn", topic, generatedDate: dateKey, wordCount: article.split(/\s+/).length }),
+      randomUUID(), article, JSON.stringify({ platform: "LinkedIn", topic, thesis: article.split(/[.!?]/)[0].slice(0, 320), generatedDate: dateKey, wordCount: article.split(/\s+/).length, editorialFramework: "DFQLABS_RESEARCH_EDITOR_V2" }),
       "Thought-leadership draft built around a single buyer-psychology argument. Review all factual claims before publishing.",
       idempotencyKey,
     ]);
