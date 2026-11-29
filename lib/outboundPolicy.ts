@@ -26,7 +26,7 @@ export function validateOutboundPolicy(message: string, context: OutboundPolicyC
   const exception = context.explicitProspectRequest === true && String(context.prospectRequestEvidence || "").trim().length >= 12;
   if (exception && !isValue) {
     // A real, recorded request can justify fulfilling a commitment. It never authorizes a sales pitch or unrelated CTA.
-    const allowedCommitmentOnly = violations.every(v => v === "audit offer" || v === "breakdown offer");
+    const allowedCommitmentOnly = violations.every(v => v === "audit/review offer" || v === "breakdown offer");
     if (allowedCommitmentOnly) return { allowed: true, violations: [], reason: "Explicit prospect-requested commitment with recorded evidence." };
   }
   return violations.length
