@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import type { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { normalizePhone } from "./phone.js";
+import { validateOutboundPolicy } from "./outboundPolicy.js";
 
 type AuthUser = { userId: string; role: string; username: string; displayName: string; seatId?: string };
 type AuthResolver = (req: Request) => AuthUser | null;
@@ -389,6 +390,10 @@ export function createAgentRouter(db: Pool, resolveUser: AuthResolver): Router {
         } finally { client.release(); }
       }
 
+      if (decision === "approve" && ["outreach_dm","value_dm","follow_up"].includes(queueItem.action_type)) {
+        const gate = validateOutboundPolicy(String(queueItem.draft_content || ""), { messageType: String(queueItem.metadata?.messageType || queueItem.metadata?.message_type || ""), actionType: String(queueItem.action_type || ""), explicitProspectRequest: queueItem.metadata?.explicitProspectRequest === true, prospectRequestEvidence: String(queueItem.metadata?.prospectRequestEvidence || "") });
+        if (!gate.allowed) return res.status(409).json({ error: gate.reason + " Regenerate this draft under the current messaging policy." });
+      }
       if (decision === "approve" && queueItem.lead_id && ["outreach_dm","value_dm","follow_up"].includes(queueItem.action_type)) {
         const control = await db.query("SELECT do_not_contact FROM agent_contact_controls WHERE lead_id=$1", [queueItem.lead_id]);
         if (control.rows[0]?.do_not_contact) return res.status(409).json({ error: "This lead is marked do-not-contact. The draft cannot be approved." });
@@ -413,9 +418,13 @@ export function createAgentRouter(db: Pool, resolveUser: AuthResolver): Router {
     const skipped: any[] = [];
     try {
       for (const id of ids) {
-        const item = await db.query("SELECT lead_id, action_type FROM agent_queue WHERE id=$1 AND status='pending_approval'", [id]);
+        const item = await db.query("SELECT lead_id, action_type, draft_content, metadata FROM agent_queue WHERE id=$1 AND status='pending_approval'", [id]);
         if (!item.rowCount) { skipped.push({ id, reason: "No longer pending review" }); continue; }
         if (decision === "approve" && item.rows[0].action_type === "new_lead") { skipped.push({ id, reason: "New lead creation requires individual founder approval." }); continue; }
+        if (decision === "approve" && ["outreach_dm","value_dm","follow_up"].includes(item.rows[0].action_type)) {
+          const gate = validateOutboundPolicy(String(item.rows[0].draft_content || ""), { messageType: String(item.rows[0].metadata?.messageType || item.rows[0].metadata?.message_type || ""), actionType: String(item.rows[0].action_type || ""), explicitProspectRequest: item.rows[0].metadata?.explicitProspectRequest === true, prospectRequestEvidence: String(item.rows[0].metadata?.prospectRequestEvidence || "") });
+          if (!gate.allowed) { skipped.push({ id, reason: gate.reason }); continue; }
+        }
         if (decision === "approve" && item.rows[0].lead_id && ["outreach_dm","value_dm","follow_up"].includes(item.rows[0].action_type)) {
           const control = await db.query("SELECT do_not_contact FROM agent_contact_controls WHERE lead_id=$1", [item.rows[0].lead_id]);
           if (control.rows[0]?.do_not_contact) { skipped.push({ id, reason: "Lead is marked do-not-contact" }); continue; }
