@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { validateOutboundPolicy } from "./outboundPolicy.js";
+
+test("blocks audit and breakdown offers, permission asks, pitches and CTAs", () => {
+  for (const text of [
+    "I can do a two-minute quick audit of your page.",
+    "Would you like me to send a breakdown?",
+    "Can I share a short review?",
+    "Our services help developers attract more buyers.",
+    "Book a call to discuss this.",
+    "Let me know if you want more information.",
+  ]) assert.equal(validateOutboundPolicy(text, { messageType: "VALUE_DM" }).allowed, false, text);
+});
+test("allows evidence-led value without CTA", () => {
+  assert.equal(validateOutboundPolicy("Your project page lists amenities but does not show dated construction updates. Add a monthly progress note beside each project so buyers can assess delivery evidence before enquiring.", { messageType: "VALUE_DM" }).allowed, true);
+});
+test("a documented prospect request permits fulfilment language, not sales", () => {
+  assert.equal(validateOutboundPolicy("As requested, here is the audit you asked us to prepare.", { messageType: "FOLLOW_UP", explicitProspectRequest: true, prospectRequestEvidence: "Prospect asked us to send the audit in WhatsApp on 28 November." }).allowed, true);
+  assert.equal(validateOutboundPolicy("As requested, here is the audit. Book a call to buy our package.", { messageType: "FOLLOW_UP", explicitProspectRequest: true, prospectRequestEvidence: "Prospect asked us to send the audit in WhatsApp on 28 November." }).allowed, false);
+});
