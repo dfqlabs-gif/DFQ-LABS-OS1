@@ -814,7 +814,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
         if (valueFirst) {
           const recordedCompany = String(lead.company || "").trim();
           const companyPlaceholder = !recordedCompany || /^(unknown company|unknown|n\/a|not available|unassigned|none)$/i.test(recordedCompany);
-          const nameLooksLikeBrand = /\b(?:homes|properties|property|realty|estates|developers|development|real estate|residences|luxury|capital|ventures|group|limited|ltd|plc)\b/i.test(String(lead.name || ""));
+          const nameLooksLikeBrand = /\b(?:homes|properties|property|realty|estates|developers|development|real estate|residences|luxury|capital|ventures|group|limited|ltd|plc)\b/i.test(String(lead.name || "")) || /^team\s+[a-z0-9][a-z0-9\s&.-]{2,}$/i.test(String(lead.name || "").trim());
           const companyName = companyPlaceholder && nameLooksLikeBrand ? String(lead.name || "").trim() : recordedCompany;
           if (!companyName || /^(unknown company|unknown|n\/a|not available|unassigned|none)$/i.test(companyName)) {
             results[index] = { staged: [], skipped: [(lead.name || lead.id) + ": company identity is missing or ambiguous; public research cannot safely identify the business."] };
