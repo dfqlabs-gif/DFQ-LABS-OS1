@@ -2845,14 +2845,20 @@ async function runDailyWriterSchedule(): Promise<void> {
 async function runLinkedInArticleSchedule(): Promise<void> {
   const local = lagosDateTimeParts();
   const topics = [
-    "Why high-ticket property buyers hesitate even after a promising viewing",
-    "The trust signals that make a real-estate developer credible before a sales call",
-    "How property brands can reduce perceived risk without relying on discounts",
-    "Why luxury buyers read status cues differently from generic property marketing",
-    "The gap between property attention and buyer confidence",
-    "What a serious real-estate buyer needs to believe before making contact",
+    "The proof gap between an attractive property listing and a buyer-ready decision",
+    "Why construction updates should answer buyer questions, not merely show progress",
+    "The hidden cost of inconsistent project information across property sales channels",
+    "How location evidence changes the quality of enquiries for premium property",
+    "Why luxury property content must demonstrate decision confidence, not just status",
+    "The difference between generating property enquiries and helping buyers evaluate risk",
+    "What a credible off-plan property page should prove before asking for an enquiry",
+    "How developers can make inventory comparisons easier for serious buyers",
+    "Why agent credibility is part of the property product buyers are evaluating",
+    "The content handoff failure between Instagram discovery and a property viewing",
   ];
-  const topic = topics[Number(local.day) % topics.length];
+  const recent = await db.query("SELECT metadata FROM agent_queue WHERE action_type='linkedin_article' ORDER BY created_at DESC LIMIT 30");
+  const used = new Set(recent.rows.map((row: any) => String(row.metadata?.topic || "").toLowerCase()));
+  const topic = topics.find(candidate => !used.has(candidate.toLowerCase())) || topics[Number(local.day) % topics.length];
   await runScheduledInternalRoute("linkedin_article", 10, "/api/agents/linkedin-article", async () => ({ topic }), ["Mon","Thu"]);
 }
 
