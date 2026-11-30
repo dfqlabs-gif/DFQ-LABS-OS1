@@ -173,7 +173,7 @@ export function validateApprovedLinkedInDraft(
 
 export async function publishLinkedInArticle(db: Queryable, queueId: string): Promise<{ postId: string; memberName: string; alreadyPublished?: boolean }> {
   const claim = await db.query(
-    "UPDATE agent_queue SET status='sending', updated_at=NOW(), error_log=NULL WHERE id=$1 AND action_type='linkedin_article' AND status='approved' RETURNING id, draft_content, metadata",
+    "UPDATE agent_queue SET status='sending', updated_at=NOW(), error_log=NULL WHERE id=$1 AND action_type='linkedin_article' AND status='approved' AND COALESCE(metadata->>'contentType','feed_post') <> 'article' RETURNING id, draft_content, metadata",
     [queueId],
   );
   if (!claim.rowCount) {
