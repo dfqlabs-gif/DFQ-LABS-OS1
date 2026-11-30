@@ -293,6 +293,7 @@ export function LeadModal({ lead: initial, leads, onSave, onClose, role = "found
                   {["COLD","CONTACTED","WARM","ESTABLISHED","COMMERCIAL","DORMANT","NURTURE","CLOSED_WON","CLOSED_LOST"].map(value => <option key={value} value={value}>{value.replace(/_/g," ")}</option>)}
                 </select>
               </Fld>
+              {memory.requiresFounderReview && <div style={{ background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.3)", color: "#F59E0B", borderRadius: 6, padding: 8, fontSize: 10, lineHeight: 1.5, margin: "7px 0" }}>REVIEW REQUIRED · {memory.reviewReason}</div>}
               {memory.rollingSummary.map((line, index) => <div key={index} style={{ color: MUTED, fontSize: 10, padding: "4px 0", lineHeight: 1.45 }}>• {line}</div>)}
               <div style={{ color: G, fontSize: 9, fontWeight: 700, marginTop: 8 }}>FOUNDER MEMORY NOTES</div>
               {(lead.harryMemory?.notes || []).map(note => (
