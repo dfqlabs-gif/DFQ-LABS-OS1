@@ -143,7 +143,7 @@ export function validateGeneratedLinkedInDraft(commentary: string): { characterC
 
 export function validateGeneratedLinkedInArticle(article: string): { characterCount: number; wordCount: number } {
   const characterCount = Array.from(article).length;
-  const wordCount = article.trim().split(/\\s+/).filter(Boolean).length;
+  const wordCount = article.trim().split(/\s+/).filter(Boolean).length;
   if (wordCount < 600 || wordCount > 900) throw new Error("Long-form LinkedIn article must contain 600–900 words; generated " + wordCount + ".");
   if (characterCount > 15000) throw new Error("Long-form LinkedIn article exceeds the 15,000-character editorial limit.");
   return { characterCount, wordCount };
