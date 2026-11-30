@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Lead } from "../types";
-import { buildHarryMemory, buildHarryMemoryContext } from "./harryMemory";
+import { buildHarryMemory, buildHarryMemoryContext, mergeHarryMemory } from "./harryMemory";
 
 const base = (overrides: Partial<Lead> = {}): Lead => ({
   id: "lead-1", name: "Gideon", company: "Zaravani", source: "manual",
@@ -109,4 +109,27 @@ test("founder can record a commitment as fulfilled without changing the original
   const memory = buildHarryMemory(lead);
   assert.equal(memory.notes[0].status, "FULFILLED");
   assert.equal(memory.rollingSummary.some(line => line.includes("Founder-tracked open commitments")), false);
+});
+
+test("stale lead saves cannot erase founder memory; edits update notes by stable ID", () => {
+  const original = {
+    version: 1 as const,
+    relationshipOverride: "ESTABLISHED" as const,
+    notes: [{
+      id: "note-1", content: "Gideon praised the strategy", category: "CONTEXT" as const,
+      evidence: "VERIFIED_FACT" as const, source: "Founder note",
+      createdAt: "2026-07-24T10:00:00Z", createdBy: "Founder",
+    }],
+    updatedAt: "2026-07-24T10:00:00Z",
+  };
+  assert.equal(mergeHarryMemory(original, undefined), original);
+  const edited = mergeHarryMemory(original, {
+    version: 1,
+    notes: [{ ...original.notes[0], status: "FULFILLED", content: "Gideon praised the strategy document" }],
+    updatedAt: "2026-11-30T10:00:00Z",
+  })!;
+  assert.equal(edited.relationshipOverride, "ESTABLISHED");
+  assert.equal(edited.notes.length, 1);
+  assert.equal(edited.notes[0].status, "FULFILLED");
+  assert.equal(edited.notes[0].content, "Gideon praised the strategy document");
 });
