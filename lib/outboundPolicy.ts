@@ -28,9 +28,11 @@ export function validateOutboundPolicy(message: string, context: OutboundPolicyC
   if (isValue && LINK.test(value)) violations.push("unsolicited link");
   const exception = context.explicitProspectRequest === true && String(context.prospectRequestEvidence || "").trim().length >= 12;
   if (exception && !isValue) {
-    // A real, recorded request can justify fulfilling a commitment. It never authorizes a sales pitch or unrelated CTA.
+    // A real request permits acknowledging the commitment, not falsely claiming a deliverable is ready or sent.
+    const safeCommitment = /\\b(?:i(?:'ll| will) (?:put|prepare|compile|work on) (?:that|the) (?:breakdown|audit)|i can send (?:that|the) (?:breakdown|audit)|happy to send (?:that|the) (?:breakdown|audit))\\b/i.test(value);
+    const falseReadiness = /\\b(?:ready|prepared already|completed|finished|here is|attached|the link|shortly|within \\d+|in \\d+ minutes?|today|tomorrow)\\b/i.test(value);
     const allowedCommitmentOnly = violations.every(v => v === "audit/review offer" || v === "breakdown offer");
-    if (allowedCommitmentOnly) return { allowed: true, violations: [], reason: "Explicit prospect-requested commitment with recorded evidence." };
+    if (allowedCommitmentOnly && safeCommitment && !falseReadiness) return { allowed: true, violations: [], reason: "Explicit prospect-requested commitment acknowledged without false readiness or timing claims." };
   }
   return violations.length
     ? { allowed: false, violations, reason: "Outbound policy blocked: " + violations.join(", ") + "." }
