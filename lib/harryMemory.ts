@@ -40,6 +40,17 @@ export function mergeHarryMemory(current?: HarryMemory, incoming?: HarryMemory):
   };
 }
 
+export type HarrySignalCategory =
+  | "PROSPECT_REQUEST" | "PROSPECT_QUESTION" | "PROSPECT_OBJECTION"
+  | "PROSPECT_AGREEMENT" | "PROSPECT_REJECTION" | "DFQLABS_COMMITMENT";
+export interface HarryConversationSignal {
+  category: HarrySignalCategory;
+  evidence: HarryEvidence;
+  sourceId: string;
+  at: string;
+  text: string;
+}
+
 export interface HarryMemorySnapshot {
   relationship: HarryRelationship;
   underlyingRelationship: HarryRelationship;
@@ -55,6 +66,7 @@ export interface HarryMemorySnapshot {
   meetingBooked: boolean;
   proposalSent: boolean;
   commitments: Array<{ text: string; sourceId: string; at: string; confidence: "REASONABLE_OBSERVATION" }>;
+  signals: HarryConversationSignal[];
   events: Array<{ id: string; at: string; direction: string; label: string; text: string }>;
   rollingSummary: string[];
   evidenceConfidence: "HIGH" | "MODERATE" | "LOW";
@@ -89,6 +101,33 @@ function classifyUnderlyingRelationship(lead: Lead, inboundCount: number, meanin
   if (inboundCount > 0) return "WARM";
   if (sentCount > 0 || !!lead.dmText || lead.status !== "New") return "CONTACTED";
   return "COLD";
+}
+
+function extractConversationSignals(events: HarryMemorySnapshot["events"]): HarryConversationSignal[] {
+  const signals: HarryConversationSignal[] = [];
+  for (const event of events) {
+    const text = event.text.trim();
+    if (!text) continue;
+    const inbound = event.direction === "inbound";
+    let category: HarrySignalCategory | null = null;
+    if (inbound) {
+      if (/\\b(not interested|no thanks|not now|please stop|do not contact|don't contact|decline|we have decided not to)\\b/i.test(text)) category = "PROSPECT_REJECTION";
+      else if (/\\b(too expensive|price|pricing|budget|cost|concerned|concern|worried|risk|not comfortable|not ready|already (have|working|with))\\b/i.test(text)) category = "PROSPECT_OBJECTION";
+      else if (/\\b(please send|send me|share (the|your|it)|provide|can you send|could you send|i need|we need|i want|would like to receive)\\b/i.test(text)) category = "PROSPECT_REQUEST";
+      else if (/\\b(yes|sure|sounds good|let's talk|lets talk|interested|go ahead|proceed|okay|ok)\\b/i.test(text)) category = "PROSPECT_AGREEMENT";
+      else if (text.includes("?") || /\\b(what|when|where|how|who|why|does|is|can|could|would)\\b/i.test(text)) category = "PROSPECT_QUESTION";
+    } else if (/\\b(i('ll| will) send|i('ll| will) share|i('ll| will) prepare|i('ll| will) put together|i('ll| will) get back|we('ll| will) send|we('ll| will) share)\\b/i.test(text)) {
+      category = "DFQLABS_COMMITMENT";
+    }
+    if (category) signals.push({
+      category,
+      evidence: "REASONABLE_OBSERVATION",
+      sourceId: event.id,
+      at: event.at,
+      text: text.slice(0, 500),
+    });
+  }
+  return signals;
 }
 
 function rollingSummary(lead: Lead, events: HarryMemorySnapshot["events"], relationship: HarryRelationship, lastMeaningful: string | null, days: number | null): string[] {
@@ -162,6 +201,7 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
   const proposalSent = ["Proposal Sent", "Closed"].includes(lead.status);
   const notes = lead.harryMemory?.notes || [];
   const eventsForSummary = allEvents.map(e => ({ ...e, at: new Date(e.at).toISOString() }));
+  const signals = extractConversationSignals(eventsForSummary);
   const lastMeaningfulIso = iso(lastMeaningful);
   const summary = rollingSummary(lead, eventsForSummary, relationship, lastMeaningfulIso, elapsed);
 
@@ -170,7 +210,7 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
     firstContactAt: iso(firstContact), lastOutboundAt: iso(lastOutbound), lastInboundAt: iso(lastInbound),
     lastMeaningfulInteractionAt: lastMeaningfulIso, daysSinceMeaningfulInteraction: elapsed,
     outboundCount: allEvents.filter(e => e.direction === "outbound").length, followUpCount: Math.max(0, lead.followUpCount || 0),
-    auditDelivered, meetingBooked, proposalSent, commitments, events: eventsForSummary, rollingSummary: summary,
+    auditDelivered, meetingBooked, proposalSent, commitments, signals, events: eventsForSummary, rollingSummary: summary,
     evidenceConfidence: allEvents.length >= 5 ? "HIGH" : allEvents.length > 0 ? "MODERATE" : "LOW",
     memoryUpdatedAt: lead.harryMemory?.updatedAt || null,
     requiresFounderReview: lead.status !== "New" && elapsed === null,
@@ -188,6 +228,7 @@ export function buildHarryMemoryContext(lead: Lead, now = new Date()): string {
   const noteLines = m.notes.map(n =>
     `[${n.evidence} | ${n.category} | status:${n.status || "INFO"} | source:${n.source}${n.sourceRecordId ? `#${n.sourceRecordId}` : ""} | ${n.createdAt}] ${n.content}`
   );
+  const signalLines = m.signals.slice(-20).map(s => `[${s.evidence} | ${s.category} | source:${s.sourceId} | ${s.at}] ${s.text}`);
   const commitmentLines = m.commitments.map(c =>
     `[REASONABLE_OBSERVATION | source:${c.sourceId} | ${c.at}] Possible promise (fulfilment not established): ${c.text}`
   );
@@ -210,6 +251,9 @@ Proposal sent according to CRM stage: ${m.proposalSent ? "YES" : "NO / NOT ESTAB
 
 ROLLING RELATIONSHIP SUMMARY (derived at retrieval; source records remain authoritative):
 ${m.rollingSummary.map(line => `- ${line}`).join("\n")}
+
+STRUCTURED CONVERSATION SIGNALS (interpretations linked to original message evidence):
+${signalLines.length ? signalLines.join("\n") : "No explicit request, question, objection, agreement or commitment signals detected."}
 
 POSSIBLE COMMITMENTS (observations only; verify before claiming fulfilled/outstanding):
 ${commitmentLines.length ? commitmentLines.join("\n") : "None detected from explicit outbound wording."}
