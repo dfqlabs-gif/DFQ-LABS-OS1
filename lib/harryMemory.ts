@@ -24,6 +24,21 @@ export interface HarryMemory {
   notes: HarryMemoryNote[];
   updatedAt: string;
 }
+/** Merge a browser's memory edit without allowing an older snapshot to erase founder notes. */
+export function mergeHarryMemory(current?: HarryMemory, incoming?: HarryMemory): HarryMemory | undefined {
+  if (!incoming) return current;
+  const notesById = new Map<string, HarryMemoryNote>();
+  for (const note of current?.notes || []) notesById.set(String(note.id), note);
+  for (const note of incoming.notes || []) notesById.set(String(note.id), note);
+  return {
+    ...current,
+    ...incoming,
+    version: 1,
+    notes: [...notesById.values()],
+    updatedAt: incoming.updatedAt || current?.updatedAt || new Date().toISOString(),
+  };
+}
+
 export interface HarryMemorySnapshot {
   relationship: HarryRelationship;
   underlyingRelationship: HarryRelationship;
