@@ -61,3 +61,14 @@ test("Instagram post URLs are not promoted as official company profiles",async()
  assert.equal(profile.instagram,null);
  assert.equal(profile.website,"https://examplegardens.ng/");
 });
+
+test("strong company match with an explicitly contradictory city is marked conflicting",async()=>{
+ const profile=await researchProspectCompany({
+  companyName:"Team Briller",city:"Abuja",
+  search:async()=>({provider:"fixture",queries:[],results:[
+   {title:"Team Briller — based in Copenhagen",url:"https://example-directory.test/team-briller",snippet:"Team Briller is a construction and real estate development company based in Copenhagen."}
+  ]})
+ });
+ assert.equal(profile.status,"conflicting");
+ assert.equal(profile.website,null);
+});
