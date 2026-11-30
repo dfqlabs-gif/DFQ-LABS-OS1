@@ -194,3 +194,19 @@ test("extracts prospect requests, objections, agreements and DFQLABS promises wi
   assert.deepEqual(memory.signals.map(signal => signal.sourceId), ["req-1", "obj-1", "agree-1", "price-q", "promise-1"]);
   assert.match(buildHarryMemoryContext(lead), /source:req-1/);
 });
+
+test("flags a lead with an old outreach anchor even if its CRM stage says New", () => {
+  const lead = base({
+    status: "New",
+    dmText: "An earlier outbound message",
+    prospectInitialResponse: "",
+    prospectLatestResponse: "",
+    conversationLog: [],
+    outboundMessages: [],
+    lastContacted: "",
+    lastMeaningfulTouchpoint: "",
+  });
+  const memory = buildHarryMemory(lead);
+  assert.equal(memory.requiresFounderReview, true);
+  assert.equal(memory.temporalStatus, "UNKNOWN");
+});
