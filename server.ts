@@ -1147,12 +1147,13 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
     const reply = (text: string, markup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> }) =>
       managerTelegramReply(chatId, text, markup);
     const intent = parseManagerIntent(message);
-    const optimizeMatch = message.match(/^optimi[sz]e agent (writer|closer|linkedin_writer|scout|inbox_sync|dispatcher)$/i);
-    const evaluateMatch = message.match(/^evaluate agent (writer|closer|linkedin_writer|scout|inbox_sync|dispatcher) version (\\d+)$/i);
-    const activateMatch = message.match(/^activate agent (writer|closer|linkedin_writer|scout|inbox_sync|dispatcher) version (\\d+)$/i);
+    const optimizeMatch = message.match(/^optimi[sz]e agent (writer|closer|linkedin_writer|scout|inbox_sync)$/i);
+    const evaluateMatch = message.match(/^evaluate agent (writer|closer|linkedin_writer|scout|inbox_sync) version (\\d+)$/i);
+    const activateMatch = message.match(/^activate agent (writer|closer|linkedin_writer|scout|inbox_sync) version (\\d+)$/i);
     if (/^agent status$/i.test(message)) {
-      const rows = await db.query("SELECT agent_name,active_version FROM agent_prompt_registry ORDER BY agent_name");
-      await reply("AGENT CONTROL CENTRE\\n" + rows.rows.map((x:any)=>x.agent_name+" — v"+x.active_version).join("\\n"));
+      const [registry,logs] = await Promise.all([db.query("SELECT agent_name,active_version FROM agent_prompt_registry ORDER BY agent_name"),db.query("SELECT DISTINCT ON(agent_name) agent_name,status,summary FROM agent_logs ORDER BY agent_name,created_at DESC")]);
+      const latest = new Map(logs.rows.map((x:any)=>[x.agent_name,x]));
+      await reply("AGENT CONTROL CENTRE\\n" + registry.rows.map((x:any)=>{const log:any=latest.get(x.agent_name);return "• "+x.agent_name+" — v"+x.active_version+" — "+(log?.status||"no runs")+(log?.summary?": "+String(log.summary).slice(0,100):"");}).join("\\n") + "\\n\\nDispatcher rules are code-locked and cannot be changed through agent prompts.");
       return;
     }
     if (optimizeMatch) {
