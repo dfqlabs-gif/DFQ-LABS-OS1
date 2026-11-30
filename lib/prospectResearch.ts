@@ -71,7 +71,6 @@ function scoreResult(company:string,item:WebSearchResult,location="Nigeria"):num
  const realEstate=/real estate|property|properties|developer|development|realtor|broker|architecture|construction|homes|residential|commercial|land|estate/.test(haystack)?2:0;
  const locationMatch=tokens(location).some(token=>haystack.includes(token))?2:0;return matches*2+exactBrand+realEstate+locationMatch;
 }
-}
 
 export async function researchProspectCompany(input: {
   companyName: string;
