@@ -144,3 +144,18 @@ test("founder can explicitly clear a prior relationship override", () => {
   });
   assert.equal(updated?.relationshipOverride, null);
 });
+
+test("flags non-new leads for founder review when meaningful timestamps are unavailable", () => {
+  const lead = base({
+    status: "Replied",
+    dmText: "Previous outreach",
+    prospectInitialResponse: "Thanks for reaching out",
+    conversationLog: [],
+    lastContacted: "",
+    lastMeaningfulTouchpoint: "",
+  });
+  const memory = buildHarryMemory(lead);
+  assert.equal(memory.temporalStatus, "UNKNOWN");
+  assert.equal(memory.requiresFounderReview, true);
+  assert.match(buildHarryMemoryContext(lead), /Founder review required: YES/);
+});
