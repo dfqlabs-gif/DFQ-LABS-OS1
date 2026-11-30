@@ -8,7 +8,7 @@ type Props = { token: string; leads: Lead[] };
 type WhatsAppStatus = { enabled:boolean; status:string; connectedPhone:string|null; lastError:string|null; lastConnectedAt:string|null; qrDataUrl:string|null; encryptionConfigured:boolean };
 
 const ACTIONS = ["all","outreach_dm","value_dm","follow_up","new_lead","log_inbound","linkedin_article"];
-const LABELS: Record<string,string> = { outreach_dm:"Outreach DM", value_dm:"Value DM", follow_up:"Follow-up", new_lead:"New Lead", log_inbound:"Inbound Reply", linkedin_article:"LinkedIn Article" };
+const LABELS: Record<string,string> = { outreach_dm:"Outreach DM", value_dm:"Value DM", follow_up:"Follow-up", new_lead:"New Lead", log_inbound:"Inbound Reply", linkedin_article:"LinkedIn Content" };
 
 export function AgentReviewQueue({ token, leads }: Props) {
   const [config,setConfig] = useState<Config | null>(null);
