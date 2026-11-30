@@ -204,6 +204,8 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
   const signals = extractConversationSignals(eventsForSummary);
   const lastMeaningfulIso = iso(lastMeaningful);
   const summary = rollingSummary(lead, eventsForSummary, relationship, lastMeaningfulIso, elapsed);
+  const hasPriorContact = lead.status !== "New" || !!lead.dmText?.trim() || !!lead.prospectInitialResponse?.trim() || !!lead.prospectLatestResponse?.trim() || events.length > 0 || outboundRecords.length > 0;
+  const requiresFounderReview = elapsed === null && hasPriorContact;
 
   return {
     relationship, underlyingRelationship, temporalStatus: temporal(elapsed),
@@ -213,8 +215,8 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
     auditDelivered, meetingBooked, proposalSent, commitments, signals, events: eventsForSummary, rollingSummary: summary,
     evidenceConfidence: allEvents.length >= 5 ? "HIGH" : allEvents.length > 0 ? "MODERATE" : "LOW",
     memoryUpdatedAt: lead.harryMemory?.updatedAt || null,
-    requiresFounderReview: lead.status !== "New" && elapsed === null,
-    reviewReason: lead.status !== "New" && elapsed === null ? "This lead has a non-new CRM stage but no reliable timestamp for its meaningful interaction history. Review the timeline before sending a time-sensitive follow-up." : null,
+    requiresFounderReview,
+    reviewReason: requiresFounderReview ? "This lead has recorded prior-contact evidence but no reliable timestamp for its meaningful interaction history. Review the timeline before sending an outbound message." : null,
     notes,
   };
 }
