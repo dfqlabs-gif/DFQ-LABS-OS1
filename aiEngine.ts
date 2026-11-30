@@ -646,7 +646,7 @@ ${buildLeadContext(lead)}`;
 }
 
 export function buildAuditPrompt(lead: Lead): string {
-  return `The prospect has explicitly requested a deliverable. Prepare the requested work only if the CRM context contains enough verified information. Do not pitch, promise an arbitrary preparation time, or claim that a deliverable is ready when it is not. If the prospect has not explicitly requested an audit or breakdown, do not create an offer.
+  return `Apply the shared DFQLABS outbound policy to the full chronological CRM thread. If the prospect explicitly requested the breakdown or audit, fulfil that commitment without asking permission again, but prepare it only when verified CRM and research evidence are sufficient. If a breakdown was previously mentioned but has not been delivered, a neutral offer to send it is permitted; do not call it ready or promise a delivery time. If it was delivered, do not offer or send it again. On a first touch, use one verified observation and one practical recommendation without an audit offer, pitch or CTA. Never invent conversation history, consent, observations, readiness, results or timing. All outbound content remains a draft until founder approval.
 
 ${buildLeadContext(lead)}`;
 }
