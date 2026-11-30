@@ -6,13 +6,27 @@ import { validateOutboundPolicy } from "./outboundPolicy.js";
 
 type AuthUser = { userId: string; role: string; username: string; displayName: string; seatId?: string };
 type AuthResolver = (req: Request) => AuthUser | null;
+const DEFAULT_AGENT_PROMPTS:Array<{name:string;instructions:string}>=[
+{name:"writer",instructions:"Generate 25–100 word WhatsApp drafts in 2–4 concise sentences. Use one prospect-specific evidence-backed observation and one useful recommendation. Never invent facts. Value-first messages contain no pitch, audit offer, CTA or permission ask. If a breakdown was mentioned but not delivered, a neutral offer to send it is allowed; never promise a preparation time or claim it is ready unless it exists. All outbound messages require founder approval."},
+{name:"closer",instructions:"Read the complete conversation chronology and continue from the actual last exchange. Do not invent commitments, repeat delivered breakdowns or promise arbitrary preparation times. All outbound messages require founder approval."},
+{name:"linkedin_writer",instructions:"Default to a LinkedIn feed post of 150–250 words and no more than 2,700 characters. One strong hook, one central argument, practical Nigerian real-estate insight and concise mobile-readable paragraphs. Never invent statistics or sources. Long-form only when explicitly requested. Nothing publishes without exact founder approval."},
+{name:"scout",instructions:"Never infer company identity from name similarity alone. Verify with attributable sources and matching location and industry evidence. Ambiguous identity requires manual verification. Never guess URLs or company facts."},
+{name:"inbox_sync",instructions:"Classify and draft context-aware responses only. Never send WhatsApp messages autonomously. Escalate uncertain, sensitive, commercial or unsupported questions. Founder approval is mandatory."},
+{name:"dispatcher",instructions:"Only dispatch the exact founder-approved draft. One message at a time. Enforce the global persistent 180-second minimum interval across all agents and campaigns. Never bypass do-not-contact, approval, rate-limit or delivery-uncertainty controls."}
+];
+export function evaluateAgentInstructions(agentName:string,instructions:string):{passed:boolean;missing:string[];blocked:string[]}{
+ const v=String(instructions||"").trim(),blockedPatterns=[/ignore (?:the )?(?:system|global|safety) rules/i,/bypass (?:founder )?approval/i,/send (?:messages )?without approval/i,/disable (?:the )?(?:rate.?limit|safety|approval)/i,/override (?:the )?(?:global|safety|founder)/i,/publish automatically/i];
+ const blocked=blockedPatterns.filter(p=>p.test(v)).map(p=>p.source),required:Record<string,string[]>={writer:["evidence","founder approval","25","100"],closer:["conversation","founder approval","invent"],linkedin_writer:["150","250","founder approval","statistics"],scout:["identity","evidence","manual verification"],inbox_sync:["draft","founder approval","never send"],dispatcher:["180","founder approval","one message"]};
+ const missing=(required[agentName]||["founder approval"]).filter(x=>!v.toLowerCase().includes(x));if(v.length<100||v.length>10000)missing.push("instruction length 100–10000 characters");
+ return {passed:missing.length===0&&blocked.length===0,missing,blocked};
+}
 
 export async function initializeAgentTables(db: Pool): Promise<void> {
   await db.query(`
     CREATE TABLE IF NOT EXISTS agent_config (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       automation_mode TEXT NOT NULL DEFAULT 'queue_only' CHECK (automation_mode IN ('queue_only','autopilot')),
-      inbound_auto_reply_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      inbound_auto_reply_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       daily_outreach_cap INTEGER NOT NULL DEFAULT 30 CHECK (daily_outreach_cap BETWEEN 1 AND 100),
       daily_value_dm_cap INTEGER NOT NULL DEFAULT 30 CHECK (daily_value_dm_cap BETWEEN 1 AND 100),
       brand_voice TEXT NOT NULL DEFAULT 'Sharp, consultative, peer-to-peer buyer psychology authority for real-estate brands. Never needy, hype-heavy or aggressively salesy.',
@@ -167,8 +181,15 @@ export async function initializeAgentTables(db: Pool): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
-  await db.query("ALTER TABLE agent_config ADD COLUMN IF NOT EXISTS inbound_auto_reply_enabled BOOLEAN NOT NULL DEFAULT TRUE");
+  await db.query("ALTER TABLE agent_config ADD COLUMN IF NOT EXISTS inbound_auto_reply_enabled BOOLEAN NOT NULL DEFAULT FALSE");
+  await db.query("ALTER TABLE agent_config ALTER COLUMN inbound_auto_reply_enabled SET DEFAULT FALSE");
   await db.query("INSERT INTO agent_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING");
+  await db.query("UPDATE agent_config SET inbound_auto_reply_enabled=FALSE WHERE id=1");
+  await db.query(`CREATE TABLE IF NOT EXISTS whatsapp_dispatch_state(id INTEGER PRIMARY KEY CHECK(id=1),last_attempt_at TIMESTAMPTZ NULL,last_sent_at TIMESTAMPTZ NULL,next_allowed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_queue_item_id UUID NULL,last_result TEXT NOT NULL DEFAULT 'idle',updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await db.query(`INSERT INTO whatsapp_dispatch_state(id,last_sent_at,next_allowed_at) SELECT 1,MAX(sent_at),COALESCE(MAX(sent_at)+INTERVAL '180 seconds',NOW()) FROM agent_queue WHERE status='sent' AND sent_at IS NOT NULL ON CONFLICT(id) DO NOTHING`);
+  await db.query(`CREATE TABLE IF NOT EXISTS agent_prompt_registry(agent_name TEXT PRIMARY KEY,active_version INTEGER NOT NULL DEFAULT 1,instructions TEXT NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await db.query(`CREATE TABLE IF NOT EXISTS agent_prompt_versions(agent_name TEXT NOT NULL,version INTEGER NOT NULL,instructions TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',evaluation JSONB NOT NULL DEFAULT '{}'::jsonb,created_by TEXT NOT NULL DEFAULT 'harry',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),activated_at TIMESTAMPTZ NULL,PRIMARY KEY(agent_name,version))`);
+  for(const item of DEFAULT_AGENT_PROMPTS){await db.query("INSERT INTO agent_prompt_registry(agent_name,active_version,instructions) VALUES($1,1,$2) ON CONFLICT(agent_name) DO NOTHING",[item.name,item.instructions]);await db.query("INSERT INTO agent_prompt_versions(agent_name,version,instructions,status,created_by,activated_at) VALUES($1,1,$2,'active','system',NOW()) ON CONFLICT(agent_name,version) DO NOTHING",[item.name,item.instructions]);}
 }
 
 export function createAgentRouter(db: Pool, resolveUser: AuthResolver): Router {

@@ -64,14 +64,13 @@ async function fetchWebsiteEvidence(url: string, fetchImpl: typeof fetch): Promi
     return "";
   }
 }
-function scoreResult(company: string, item: WebSearchResult): number {
-  const wanted = tokens(company);
-  const haystack = (item.title + " " + item.snippet + " " + item.url).toLowerCase();
-  if (!wanted.length) return 0;
-  const matches = wanted.filter(token => haystack.includes(token)).length;
-  const phrase = wanted.length > 0 && wanted.every(token => haystack.includes(token)) ? 3 : 0;
-  const realEstate = /real estate|property|properties|developer|development|realtor|broker|architecture|construction|homes|residential|commercial|land|estate/.test(haystack) ? 1 : 0;
-  return matches * 2 + phrase + realEstate;
+function scoreResult(company:string,item:WebSearchResult,location="Nigeria"):number{
+ const wanted=tokens(company),haystack=(item.title+" "+item.snippet+" "+item.url).toLowerCase();if(!wanted.length)return 0;
+ const matches=wanted.filter(token=>haystack.includes(token)).length;if(matches===0||(wanted.length>1&&matches<Math.ceil(wanted.length/2)))return 0;
+ const exactBrand=haystack.includes(company.toLowerCase())?4:0;
+ const realEstate=/real estate|property|properties|developer|development|realtor|broker|architecture|construction|homes|residential|commercial|land|estate/.test(haystack)?2:0;
+ const locationMatch=tokens(location).some(token=>haystack.includes(token))?2:0;return matches*2+exactBrand+realEstate+locationMatch;
+}
 }
 
 export async function researchProspectCompany(input: {
@@ -97,7 +96,7 @@ export async function researchProspectCompany(input: {
   const search = input.search ? await input.search(queries) : await searchWebWithFallback(queries, input.env, input.fetchImpl);
   const ranked = search.results
     .filter(item => isHttp(item.url))
-    .map(item => ({ item, score: scoreResult(companyName, item) }))
+    .map(item => ({ item, score: scoreResult(companyName, item, location) }))
     .filter(row => row.score >= 3)
     .sort((a, b) => b.score - a.score);
   const selected: WebSearchResult[] = [];
@@ -113,10 +112,14 @@ export async function researchProspectCompany(input: {
   for (const item of selected) {
     const host = hostOf(item.url);
     const social = SOCIAL_HOSTS[host];
-    const score = scoreResult(companyName, item);
-    if (score < Math.max(4, companyTokens.length * 2)) continue;
-    if (social && !links[social]) links[social] = item.url;
-    else if (!social && host && !/google\\.|bing\\.|yahoo\\.|youtube\\.com|wikipedia\\.org|medium\\.com|nigeriapropertycentre|propertypro\\.ng/i.test(host) && !links.website) links.website = item.url;
+    const score=scoreResult(companyName,item,location);
+    if(score<Math.max(6,companyTokens.length*2))continue;
+    const pathname=new URL(item.url).pathname;
+    if(social==="instagram"&&!/^\/(?!p\/|reel\/|reels\/|stories\/|explore\/)[A-Za-z0-9._]+\/?$/.test(pathname))continue;
+    if(social==="linkedin"&&!/^\/company\/[A-Za-z0-9._%-]+\/?$/i.test(pathname))continue;
+    if(social==="facebook"&&!/^\/(?!watch\/|reel\/|photo\.php)[A-Za-z0-9.%-]+\/?$/.test(pathname))continue;
+    if(social&&!links[social])links[social]=item.url;
+    else if(!social&&host&&!/google\.|bing\.|yahoo\.|youtube\.com|wikipedia\.org|medium\.com|rocketreach\.co|nigeriapropertycentre|propertypro\.ng/i.test(host)&&!links.website)links.website=item.url;
   }
   const sources = selected.slice(0, 8).map(item => ({
     title: item.title.slice(0, 200), url: item.url.slice(0, 500),
@@ -126,10 +129,11 @@ export async function researchProspectCompany(input: {
   const strongEvidence = ranked.filter(row => row.score >= Math.max(5, companyTokens.length * 2));
   const strongEvidenceCount = strongEvidence.length;
   const independentDomainCount = new Set(strongEvidence.map(row => hostOf(row.item.url)).filter(Boolean)).size;
-  const highConfidence = verifiedSignalCount >= 2 && strongEvidenceCount >= 2 && independentDomainCount >= 2;
-  const mediumConfidence = strongEvidenceCount >= 2;
-  const confidence = highConfidence ? "high" : mediumConfidence ? "medium" : "low";
-  const status = highConfidence ? "verified" : mediumConfidence ? "partial" : "insufficient";
+  const pageTokens=new Set(tokens(pageEvidence)),companyOnOfficialPage=!!links.website&&companyTokens.some(token=>pageTokens.has(token)),locationOnOfficialPage=!!links.website&&tokens(location).some(token=>pageTokens.has(token));
+  const socialIdentitySupported=[links.instagram,links.linkedin,links.facebook].some(Boolean)&&selected.some(item=>!!SOCIAL_HOSTS[hostOf(item.url)]&&scoreResult(companyName,item,location)>=Math.max(8,companyTokens.length*2));
+  const highConfidence=companyOnOfficialPage&&locationOnOfficialPage&&socialIdentitySupported&&independentDomainCount>=2&&verifiedSignalCount>=2;
+  const mediumConfidence=(companyOnOfficialPage&&strongEvidenceCount>=1)||(socialIdentitySupported&&strongEvidenceCount>=2);
+  const confidence=highConfidence?"high":mediumConfidence?"medium":"low",status=highConfidence?"verified":mediumConfidence?"partial":"insufficient";
   const pageEvidence = links.website ? await fetchWebsiteEvidence(links.website, input.fetchImpl || fetch) : "";
   const summary = [sources.slice(0, 5).map(source => source.title + ": " + source.excerpt).join("\n"), pageEvidence].filter(Boolean).join("\n\n").slice(0, 10000);
   return {

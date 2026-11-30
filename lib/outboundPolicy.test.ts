@@ -22,3 +22,6 @@ test("a documented prospect request permits fulfilment language, not sales", () 
   assert.equal(validateOutboundPolicy("As requested, here is the audit you asked us to prepare.", { messageType: "FOLLOW_UP", explicitProspectRequest: true, prospectRequestEvidence: "Prospect asked us to send the audit in WhatsApp on 28 November." }).allowed, true);
   assert.equal(validateOutboundPolicy("As requested, here is the audit. Book a call to buy our package.", { messageType: "FOLLOW_UP", explicitProspectRequest: true, prospectRequestEvidence: "Prospect asked us to send the audit in WhatsApp on 28 November." }).allowed, false);
 });
+
+test("allows neutral offer to send a previously discussed breakdown without timing promise",()=>{const r=validateOutboundPolicy("I can send that breakdown over if you haven't seen it yet.",{messageType:"FOLLOW_UP",actionType:"follow_up",breakdownOfferAllowed:true});assert.equal(r.allowed,true);});
+test("blocks arbitrary timing and false readiness claims",()=>{assert.equal(validateOutboundPolicy("I can send that 2-minute breakdown over if you haven't seen it yet.",{messageType:"FOLLOW_UP",actionType:"follow_up",breakdownOfferAllowed:true}).allowed,false);assert.equal(validateOutboundPolicy("I have the breakdown ready and can send it now.",{messageType:"FOLLOW_UP",actionType:"follow_up",breakdownOfferAllowed:true}).allowed,false);});

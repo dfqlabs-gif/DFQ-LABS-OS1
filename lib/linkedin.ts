@@ -137,7 +137,7 @@ export function validateGeneratedLinkedInDraft(commentary: string): { characterC
   const wordCount = commentary.trim().split(/\s+/).filter(Boolean).length;
   if (characterCount < 500) throw new Error("LinkedIn feed post is too short; regenerate a complete post.");
   if (characterCount > 2700) throw new Error("LinkedIn feed post exceeds the 2,700-character generation limit.");
-  if (wordCount < 250 || wordCount > 350) throw new Error("LinkedIn feed post must contain 250–350 words; generated " + wordCount + ". Regenerate before review.");
+  if (wordCount < 150 || wordCount > 250) throw new Error("LinkedIn feed post must contain 150–250 words; generated " + wordCount + ". Regenerate before review.");
   return { characterCount, wordCount };
 }
 
@@ -159,6 +159,7 @@ export function validateApprovedLinkedInDraft(
   if (characterCount > 3000) {
     throw new Error("The approved LinkedIn feed post exceeds the 3,000-character limit. Nothing was published.");
   }
+  if(wordCount<150||wordCount>250)throw new Error("The approved LinkedIn feed post must contain 150–250 words. Nothing was published.");
   return { contentHash, characterCount, wordCount };
 }
 

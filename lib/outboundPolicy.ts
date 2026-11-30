@@ -3,6 +3,7 @@ export interface OutboundPolicyContext {
   actionType?: string;
   explicitProspectRequest?: boolean;
   prospectRequestEvidence?: string;
+  breakdownOfferAllowed?: boolean;
 }
 export interface OutboundPolicyResult { allowed: boolean; violations: string[]; reason: string; }
 
@@ -21,6 +22,8 @@ export function validateOutboundPolicy(message: string, context: OutboundPolicyC
   const value = String(message || "").trim();
   const violations = FORBIDDEN_PATTERNS.filter(([, pattern]) => pattern.test(value)).map(([label]) => label);
   const isValue = context.messageType === "VALUE_DM" || context.actionType === "value_dm";
+  const neutralBreakdownOffer=context.breakdownOfferAllowed===true&&!isValue&&/\bbreakdown\b/i.test(value)&&/\b(?:i can|happy to)\s+(?:send|share|forward)\b/i.test(value)&&!/\b(?:2[- ]minute|two[- ]minute|quick|in \d+ minutes?|ready|prepared already)\b/i.test(value)&&!/\b(?:audit|review|consultation|call|proposal|our services|book)\b/i.test(value);
+  if(neutralBreakdownOffer)for(const allowed of ["breakdown offer","permission ask"]){const index=violations.indexOf(allowed);if(index>=0)violations.splice(index,1);}
   if (isValue && QUESTION_END.test(value)) violations.push("question/CTA ending");
   if (isValue && LINK.test(value)) violations.push("unsolicited link");
   const exception = context.explicitProspectRequest === true && String(context.prospectRequestEvidence || "").trim().length >= 12;
