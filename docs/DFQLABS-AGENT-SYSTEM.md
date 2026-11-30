@@ -9,7 +9,7 @@ This implementation lives inside the existing DFQLABS OS 1 Express/React/Postgre
 - Inbound auto-replies are disabled for all installations; inbound responses remain drafts.
 - Only an exact WhatsApp draft explicitly approved by a founder can enter the central dispatcher.
 - WhatsApp dispatch is globally serialized with a persistent PostgreSQL state row and a minimum 180-second interval across agents and campaigns.
-- LinkedIn articles are never auto-published.
+- LinkedIn feed posts are 150–250 words and no more than 2,700 characters at generation; exact founder approval is required before the feed-post API can publish them. Long-form LinkedIn articles are 600–900 words and remain manual-publishing drafts; the feed-post API rejects them.
 - Do-not-contact controls override approvals and are checked again immediately before sending.
 - DFQ-MAN and OS2 are separate projects and are not part of this system.
 
@@ -59,7 +59,7 @@ The bridge currently handles one-to-one text messages and common text captions. 
 - Queue actions: new lead, inbound log, outreach DM, value DM, follow-up, LinkedIn article.
 - Individual review supports editing, approval and rejection. Batch review supports up to 30 pending items; Scout lead creation always requires individual approval.
 - Approving a Scout item creates a lead in the canonical OS1 `leads` table after a duplicate check.
-- Approving a LinkedIn article marks it ready for manual publishing only.
+- Approving a LinkedIn feed post publishes that exact approved text to the founder’s feed. Approving a long-form article marks it ready for manual publishing only and never calls the feed-post publisher.
 - Approving an outbound message places it in the dispatcher. If WhatsApp is not connected, it remains approved.
 - The dispatcher rechecks lead-level and phone-level suppression immediately before sending, records the message through the existing canonical outbound commit path, and stores the WhatsApp external message ID.
 - A persistent `whatsapp_dispatch_state` row reserves a 300-second crash-safe lease before each external send and refreshes it during a slow in-flight provider call. Confirmed sends start the next 180-second window from delivery time; uncertain attempts retain a conservative cooldown and are never retried automatically.
