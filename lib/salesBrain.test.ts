@@ -90,3 +90,24 @@ test("Sales Brain receives the exact user instruction alongside one prospect's c
   assert.match(receivedPrompt, /registered C of O/);
   assert.match(receivedPrompt, /Do not sell her anything/);
 });
+
+test("Sales Brain blocks outbound drafts when an engaged lead has no reliable timeline", async () => {
+  let generated = false;
+  const incomplete: Lead = {
+    ...lead,
+    id: "timeline-missing",
+    status: "Replied",
+    lastContacted: "",
+    lastMeaningfulTouchpoint: "",
+    conversationLog: [],
+    outboundMessages: [],
+  };
+  await assert.rejects(
+    runSalesBrainWithGenerator(incomplete, { requestedMessageType: "FOLLOW_UP" }, async () => {
+      generated = true;
+      return JSON.stringify({ message: "This should never be generated." });
+    }),
+    /founder timeline review/i,
+  );
+  assert.equal(generated, false);
+});
