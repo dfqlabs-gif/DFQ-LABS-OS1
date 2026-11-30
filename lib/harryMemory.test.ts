@@ -133,3 +133,14 @@ test("stale lead saves cannot erase founder memory; edits update notes by stable
   assert.equal(edited.notes[0].status, "FULFILLED");
   assert.equal(edited.notes[0].content, "Gideon praised the strategy document");
 });
+
+test("founder can explicitly clear a prior relationship override", () => {
+  const current = {
+    version: 1 as const, relationshipOverride: "ESTABLISHED" as const,
+    notes: [], updatedAt: "2026-11-01T00:00:00Z",
+  };
+  const updated = mergeHarryMemory(current, {
+    version: 1, relationshipOverride: null, notes: [], updatedAt: "2026-11-30T00:00:00Z",
+  });
+  assert.equal(updated?.relationshipOverride, null);
+});
