@@ -35,7 +35,7 @@ import { researchProspectCompany } from "./lib/prospectResearch";
 import { validateOutboundPolicy } from "./lib/outboundPolicy";
 import { getAgentSandboxFixture, validateAgentSandboxOutput } from "./lib/agentEvaluation";
 import { WHATSAPP_MIN_INTERVAL_SECONDS, WHATSAPP_DISPATCH_LEASE_SECONDS, WHATSAPP_LEASE_HEARTBEAT_MS } from "./lib/whatsappRateLimit";
-import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle, validateGeneratedLinkedInDraft } from "./lib/linkedin";
+import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle, validateGeneratedLinkedInDraft, validateGeneratedLinkedInArticle } from "./lib/linkedin";
 
 dotenv.config();
 
@@ -1248,9 +1248,12 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
     }
     const linkedinMatch = message.match(/^\/linkedin(?:@\w+)?(?:\s+(.+))?$/i);
     if (linkedinMatch || /\b(linkedin post|linkedin article)\b/i.test(message)) {
-      const topic = linkedinMatch?.[1] || message.replace(/.*\b(?:linkedin post|linkedin article)\b[:\s-]*/i, "").trim();
-      const result = await callInternalFounderRoute("/api/agents/linkedin-article", { topic: topic || "A practical buyer-psychology insight for Nigerian real-estate brands" });
-      await reply("The Writer has prepared a LinkedIn draft and staged it in the founder review queue. Nothing has been published.");
+      const explicitArticle = /\blinkedin article\b/i.test(message) || /^\/linkedin(?:@\w+)?\s+article\b/i.test(message);
+      const explicitFeedPost = /\blinkedin post\b/i.test(message) || /^\/linkedin(?:@\w+)?\s+post\b/i.test(message);
+      const contentType = explicitArticle && !explicitFeedPost ? "article" : "feed_post";
+      const topic = String(linkedinMatch?.[1] || message.replace(/.*\b(?:linkedin post|linkedin article)\b[:\s-]*/i, "")).replace(/^(?:article|post)\b[:\s-]*/i, "").trim();
+      await callInternalFounderRoute("/api/agents/linkedin-article", { topic: topic || "A practical buyer-psychology insight for Nigerian real-estate brands", contentType });
+      await reply(contentType === "article" ? "The Writer has prepared a long-form LinkedIn article (600–900 words) for manual publishing. It will not be published through the feed-post API." : "The Writer has prepared a 150–250 word LinkedIn feed post for your approval. Nothing has been published.");
       await sendTelegramPendingApprovals(chatId, 8);
       return;
     }
