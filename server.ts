@@ -775,44 +775,54 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
               },
             });
             if (profile.status === "insufficient" || profile.status === "conflicting" || profile.confidence === "low" || profile.sources.length < 2) {
+              // A weak public search must not block every useful follow-up. Only
+              // continue when the CRM contains a substantive, safe inbound exchange.
               const importedInbound = [lead.prospectInitialResponse || "", lead.prospectLatestResponse || ""]
                 .filter(Boolean)
-                .flatMap(value => String(value).split(/\\n+/))
-                .filter(line => !/\\]\\s*(?:Alexander John|Alex(?:ander)?|Sa['’]adatu Mohammed|Saadatu Muhammad)\\s*:/i.test(line))
-                .join("\\n");
+                .flatMap(value => String(value).split(/\n+/))
+                .filter(line => !/\]\s*(?:Alexander John|Alex(?:ander)?|Sa['’]adatu Mohammed|Saadatu Muhammad)\s*:/i.test(line))
+                .join("\n");
               const inboundEvidence = [
                 importedInbound,
-                ...(Array.isArray(lead.conversationLog) ? lead.conversationLog.filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply").map((entry: any) => String(entry.text || "")) : []),
-              ].filter(Boolean).join("\\n").trim();
+                ...(Array.isArray(lead.conversationLog)
+                  ? lead.conversationLog
+                      .filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply")
+                      .map((entry: any) => String(entry.text || ""))
+                  : []),
+              ].filter(Boolean).join("\n").trim();
               const meaningfulInbound = inboundEvidence
-                .replace(/\\[[^\\]]{4,100}\\]\\s*[^:]{1,100}:\\s*/g, " ")
-                .replace(/\\b(no\\s+(?:i\\s+)?repl(?:y|ies|ie)|no\\s+response|without\\s+(?:any\\s+)?response|none|n\\/a)\\b/gi, " ")
+                .replace(/\[[^\]]{4,100}\]\s*[^:]{1,100}:\s*/g, " ")
+                .replace(/\b(no\s+(?:i\s+)?repl(?:y|ies|ie)|no\s+response|without\s+(?:any\s+)?response|none|n\/a)\b/gi, " ")
                 .trim();
               const channelBoundary = /text me on my page|message me on my page|contact me on (?:my )?(?:instagram|facebook|linkedin) page|not here|use (?:my|the) page instead/i.test(inboundEvidence);
               const handleRequestWithoutKnownHandle = /send me your (?:ig|instagram) (?:page )?handle|what is your (?:ig|instagram) handle/i.test(inboundEvidence) && !lead.instagram;
               const hasUsableConversation = meaningfulInbound.length >= 35 &&
-                !channelBoundary && !handleRequestWithoutKnownHandle &&
+                !channelBoundary &&
+                !handleRequestWithoutKnownHandle &&
                 !containsExplicitOptOut([inboundEvidence]);
               if (!hasUsableConversation) {
                 results[index] = { staged: [], skipped: [companyName + ": public research was inconclusive and CRM conversation history does not contain a safe, actionable follow-up context. No URLs or observations were guessed."] };
                 continue;
               }
-              // Do not invent public-company observations when search is weak.
-              // Continue only from the prospect's own recorded words and prior exchange.
-              evidence = "CRM-ONLY RELATIONSHIP CONTEXT (public company identity not verified):\\n" +
-                "Prospect's recorded inbound messages:\\n" + inboundEvidence.slice(0, 3500) +
-                "\\nUse only this conversation history. Do not claim to have reviewed their current page, researched their company, prepared a breakdown, or observed a company-specific content gap. Acknowledge the actual exchange and offer one useful, general real-estate buyer-psychology insight that follows naturally from what they said.";
-              (results as any)[index] = { staged: [], skipped: [], crmOnlyFallback: true };
+              // CRM-only fallback: do not attach weak public results, persist
+              // unverified URLs, or imply that the company has been researched.
+              evidence = "CRM-ONLY RELATIONSHIP CONTEXT (public company identity not verified):\n" +
+                "Prospect's recorded inbound messages:\n" + inboundEvidence.slice(0, 3500) +
+                "\nUse only this conversation history. Do not claim to have reviewed their current page, researched their company, prepared a breakdown, or observed a company-specific content gap. Acknowledge the actual exchange and offer one useful, general real-estate buyer-psychology insight that follows naturally from what they said.";
             } else {
-              const enriched: Lead = { ...lead, company: companyPlaceholder ? companyName : lead.company, website: profile.website || lead.website || "", instagram: profile.instagram || lead.instagram || "", linkedin: profile.linkedin || lead.linkedin || "", researchProfile: profile as any, notes: [lead.notes || "", "PUBLIC COMPANY RESEARCH (" + profile.confidence.toUpperCase() + " confidence, " + profile.researchedAt + "):", profile.summary, "Sources: " + profile.sources.map(source => source.url).join(" | ")].filter(Boolean).join("\\n").slice(0,12000) } as Lead;
+              const enriched: Lead = {
+                ...lead,
+                company: companyPlaceholder ? companyName : lead.company,
+                website: profile.website || lead.website || "",
+                instagram: profile.instagram || lead.instagram || "",
+                linkedin: profile.linkedin || lead.linkedin || "",
+                researchProfile: profile as any,
+                notes: [lead.notes || "", "PUBLIC COMPANY RESEARCH (" + profile.confidence.toUpperCase() + " confidence, " + profile.researchedAt + "):", profile.summary, "Sources: " + profile.sources.map(source => source.url).join(" | ")].filter(Boolean).join("\n").slice(0, 12000),
+              } as Lead;
               await db.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(enriched), lead.id]);
-              const findings = profile.sources.map((item, i) => "[" + (i + 1) + "] " + item.title + "\\nURL: " + item.url + "\\nObserved indexed excerpt: " + item.excerpt).join("\\n\\n");
-              evidence += "\\n\\nCOMPANY RESEARCH PROFILE (" + profile.status + ", " + profile.confidence + " confidence):\\nWebsite: " + (profile.website || "Not verified") + "\\nInstagram: " + (profile.instagram || "Not verified") + "\\nLinkedIn: " + (profile.linkedin || "Not verified") + "\\nSummary:\\n" + profile.summary + "\\nPublic research sources:\\n" + findings;
+              const findings = profile.sources.map((item, i) => "[" + (i + 1) + "] " + item.title + "\nURL: " + item.url + "\nObserved indexed excerpt: " + item.excerpt).join("\n\n");
+              evidence += "\n\nCOMPANY RESEARCH PROFILE (" + profile.status + ", " + profile.confidence + " confidence):\nWebsite: " + (profile.website || "Not verified") + "\nInstagram: " + (profile.instagram || "Not verified") + "\nLinkedIn: " + (profile.linkedin || "Not verified") + "\nSummary:\n" + profile.summary + "\nPublic research sources:\n" + findings;
             }
-            const enriched: Lead = { ...lead, company: companyPlaceholder ? companyName : lead.company, website: profile.website || lead.website || "", instagram: profile.instagram || lead.instagram || "", linkedin: profile.linkedin || lead.linkedin || "", researchProfile: profile as any, notes: [lead.notes || "", "PUBLIC COMPANY RESEARCH (" + profile.confidence.toUpperCase() + " confidence, " + profile.researchedAt + "):", profile.summary, "Sources: " + profile.sources.map(source => source.url).join(" | ")].filter(Boolean).join("\n").slice(0,12000) } as Lead;
-            await db.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(enriched), lead.id]);
-            const findings = profile.sources.map((item, i) => "[" + (i + 1) + "] " + item.title + "\nURL: " + item.url + "\nObserved indexed excerpt: " + item.excerpt).join("\n\n");
-            evidence += "\n\nCOMPANY RESEARCH PROFILE (" + profile.status + ", " + profile.confidence + " confidence):\nWebsite: " + (profile.website || "Not verified") + "\nInstagram: " + (profile.instagram || "Not verified") + "\nLinkedIn: " + (profile.linkedin || "Not verified") + "\nSummary:\n" + profile.summary + "\nPublic research sources:\n" + findings;
           } catch (researchError: any) {
             results[index] = { staged: [], skipped: [companyName + ": public research failed (" + String(researchError?.message || "search failed").slice(0,120) + ")."] };
             continue;
