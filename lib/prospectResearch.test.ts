@@ -15,7 +15,7 @@ test("company-name research finds public site and social profiles without a CRM 
       assert.equal(body.include_answer, false);
       return new Response(JSON.stringify({ results: [
         { title: "Example Gardens | Property Developer", url: "https://examplegardens.ng/projects", content: "Example Gardens is a property developer in Abuja with residential projects and project updates." },
-        { title: "Example Gardens Instagram", url: "https://www.instagram.com/examplegardens/", content: "Official Instagram profile for Example Gardens residential property developments in Abuja." },
+        { title: "Example Gardens Instagram", url: "https://www.instagram.com/examplegardens/?igsh=tracking#bio", content: "Official Instagram profile for Example Gardens residential property developments in Abuja." },
         { title: "Example Gardens on LinkedIn", url: "https://www.linkedin.com/company/example-gardens/", content: "Example Gardens real estate development company." },
       ] }), { status: 200 });
     },
@@ -66,8 +66,11 @@ test("strong company match with an explicitly contradictory city is marked confl
  const profile=await researchProspectCompany({
   companyName:"Team Briller",city:"Abuja",
   search:async()=>({provider:"tavily",queries:[],results:[
-   {title:"Team Briller — based in Copenhagen",url:"https://rocketreach.co/team-briller",snippet:"Team Briller is a construction and real estate development company based in Copenhagen.",provider:"tavily"}
-  ]})
+   {title:"Team Briller — based in Copenhagen",url:"https://rocketreach.co/team-briller",snippet:"Team Briller is a construction and real estate development company based in Copenhagen.",provider:"tavily"},
+   {title:"Team Briller official website",url:"https://teambriller.ng/",snippet:"Team Briller property development company in Abuja.",provider:"tavily"},
+   {title:"Team Briller Instagram",url:"https://www.instagram.com/teambriller/?utm_source=search",snippet:"Team Briller property development company in Abuja.",provider:"tavily"}
+  ]}),
+  fetchImpl:async()=>new Response("<html><title>Team Briller Abuja</title><body>Team Briller property development company in Abuja.</body></html>",{status:200,headers:{"content-type":"text/html"}})
  });
  assert.equal(profile.status,"conflicting");
  assert.equal(profile.website,null);
