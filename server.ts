@@ -711,33 +711,103 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
               city: String((lead as any).city || (lead as any).location || "Nigeria"),
               industry: lead.clientType || "Real Estate",
               search: async (queries) => {
+                let primary: Awaited<ReturnType<typeof searchWebWithFallback>> | null = null;
+                let primaryError: unknown = null;
                 try {
-                  return await searchWebWithFallback(queries);
-                } catch (providerError) {
-                  const apiKey = getGeminiApiKey();
-                  if (!apiKey) throw providerError;
+                  primary = await searchWebWithFallback(queries);
+                } catch (error) {
+                  primaryError = error;
+                }
+
+                // A successful HTTP response is not necessarily useful research.
+                // Trigger Google grounding when the first provider returns too few
+                // results or none that mention the prospect's distinctive brand tokens.
+                const genericTokens = new Set(["team","the","company","limited","ltd","llc","plc","developers","developer","development","properties","property","realty","real","estate","homes","group","nigeria","nigerian","abuja","lagos","port","harcourt"]);
+                const brandTokens = companyName.toLowerCase().match(/[a-z0-9]{3,}/g)?.filter(token => !genericTokens.has(token)) || [];
+                const hasBrandMatch = !!primary?.results.some(item => {
+                  const haystack = (item.title + " " + item.snippet + " " + item.url).toLowerCase();
+                  return brandTokens.some(token => haystack.includes(token));
+                });
+                const exactBrandMatch = !!primary?.results.some(item =>
+                  (item.title + " " + item.snippet).toLowerCase().includes(companyName.toLowerCase())
+                );
+                const primaryDomains = new Set((primary?.results || []).map(item => {
+                  try { return new URL(item.url).hostname.replace(/^www\\./i, "").toLowerCase(); } catch { return ""; }
+                }).filter(Boolean));
+                if (primary && primary.results.length >= 2 && hasBrandMatch && exactBrandMatch && primaryDomains.size >= 2) return primary;
+
+                const apiKey = getGeminiApiKey();
+                if (!apiKey) {
+                  if (primary) return primary;
+                  throw primaryError || new Error("No attributable search results and Google Search fallback is unavailable.");
+                }
+                try {
                   const ai = new GoogleGenAI({ apiKey });
                   const response = await ai.models.generateContent({
                     model: process.env.GEMINI_SCOUT_MODEL || GEMINI_MODEL,
-                    contents: "Use Google Search to research the real-world business identity and public website/social profiles for " + companyName + " in " + String((lead as any).city || (lead as any).location || "Nigeria") + ". Search its exact name and likely official website, Instagram and LinkedIn pages. Summarize what the business does and list only pages actually returned by search. Do not invent URLs or facts.",
+                    contents: "Use Google Search to research the real-world business identity and public website/social profiles for " + companyName + " in " + String((lead as any).city || (lead as any).location || "Nigeria") + ". Search these exact queries: " + queries.join("; ") + ". Return only publicly indexed pages that actually identify this same business. Do not invent URLs, ownership, locations or facts.",
                     config: { tools: [{ googleSearch: {} }], maxOutputTokens: 2500, temperature: 0.1 } as any,
                   });
                   const metadata: any = response.candidates?.[0]?.groundingMetadata || {};
                   const snippet = String(response.text || "").slice(0, 1200);
-                  const results = (metadata.groundingChunks || []).map((chunk: any) => ({
+                  const groundedResults = (metadata.groundingChunks || []).map((chunk: any) => ({
                     title: String(chunk.web?.title || "").slice(0, 200),
                     url: String(chunk.web?.uri || ""),
                     snippet: String(chunk.web?.text || snippet).slice(0, 1200),
                     provider: "google_grounding" as const,
                   })).filter((item: any) => /^https?:\/\//i.test(item.url));
-                  if (!results.length) throw new Error("Google Search grounding returned no cited public pages.");
-                  return { results, provider: "google_grounding", queries };
+                  if (!groundedResults.length) {
+                    if (primary) return primary;
+                    throw new Error("Google Search grounding returned no cited public pages.");
+                  }
+                  const seen = new Set<string>();
+                  const results = [...(primary?.results || []), ...groundedResults].filter(item => {
+                    const key = item.url.toLowerCase().replace(/\/$/, "");
+                    if (!key || seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                  });
+                  return { results, provider: primary ? primary.provider + "+google_grounding" : "google_grounding", queries };
+                } catch (groundingError) {
+                  if (primary) return primary;
+                  throw groundingError;
                 }
               },
             });
-            if (profile.status !== "verified" || profile.sources.length < 2) {
-              results[index] = { staged: [], skipped: [companyName + ": public research did not return enough attributable evidence. No URLs or observations were guessed."] };
-              continue;
+            if (profile.status === "insufficient" || profile.status === "conflicting" || profile.confidence === "low" || profile.sources.length < 2) {
+              const importedInbound = [lead.prospectInitialResponse || "", lead.prospectLatestResponse || ""]
+                .filter(Boolean)
+                .flatMap(value => String(value).split(/\\n+/))
+                .filter(line => !/\\]\\s*(?:Alexander John|Alex(?:ander)?|Sa['’]adatu Mohammed|Saadatu Muhammad)\\s*:/i.test(line))
+                .join("\\n");
+              const inboundEvidence = [
+                importedInbound,
+                ...(Array.isArray(lead.conversationLog) ? lead.conversationLog.filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply").map((entry: any) => String(entry.text || "")) : []),
+              ].filter(Boolean).join("\\n").trim();
+              const meaningfulInbound = inboundEvidence
+                .replace(/\\[[^\\]]{4,100}\\]\\s*[^:]{1,100}:\\s*/g, " ")
+                .replace(/\\b(no\\s+(?:i\\s+)?repl(?:y|ies|ie)|no\\s+response|without\\s+(?:any\\s+)?response|none|n\\/a)\\b/gi, " ")
+                .trim();
+              const channelBoundary = /text me on my page|message me on my page|contact me on (?:my )?(?:instagram|facebook|linkedin) page|not here|use (?:my|the) page instead/i.test(inboundEvidence);
+              const handleRequestWithoutKnownHandle = /send me your (?:ig|instagram) (?:page )?handle|what is your (?:ig|instagram) handle/i.test(inboundEvidence) && !lead.instagram;
+              const hasUsableConversation = meaningfulInbound.length >= 35 &&
+                !channelBoundary && !handleRequestWithoutKnownHandle &&
+                !containsExplicitOptOut([inboundEvidence]);
+              if (!hasUsableConversation) {
+                results[index] = { staged: [], skipped: [companyName + ": public research was inconclusive and CRM conversation history does not contain a safe, actionable follow-up context. No URLs or observations were guessed."] };
+                continue;
+              }
+              // Do not invent public-company observations when search is weak.
+              // Continue only from the prospect's own recorded words and prior exchange.
+              evidence = "CRM-ONLY RELATIONSHIP CONTEXT (public company identity not verified):\\n" +
+                "Prospect's recorded inbound messages:\\n" + inboundEvidence.slice(0, 3500) +
+                "\\nUse only this conversation history. Do not claim to have reviewed their current page, researched their company, prepared a breakdown, or observed a company-specific content gap. Acknowledge the actual exchange and offer one useful, general real-estate buyer-psychology insight that follows naturally from what they said.";
+              (results as any)[index] = { staged: [], skipped: [], crmOnlyFallback: true };
+            } else {
+              const enriched: Lead = { ...lead, company: companyPlaceholder ? companyName : lead.company, website: profile.website || lead.website || "", instagram: profile.instagram || lead.instagram || "", linkedin: profile.linkedin || lead.linkedin || "", researchProfile: profile as any, notes: [lead.notes || "", "PUBLIC COMPANY RESEARCH (" + profile.confidence.toUpperCase() + " confidence, " + profile.researchedAt + "):", profile.summary, "Sources: " + profile.sources.map(source => source.url).join(" | ")].filter(Boolean).join("\\n").slice(0,12000) } as Lead;
+              await db.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(enriched), lead.id]);
+              const findings = profile.sources.map((item, i) => "[" + (i + 1) + "] " + item.title + "\\nURL: " + item.url + "\\nObserved indexed excerpt: " + item.excerpt).join("\\n\\n");
+              evidence += "\\n\\nCOMPANY RESEARCH PROFILE (" + profile.status + ", " + profile.confidence + " confidence):\\nWebsite: " + (profile.website || "Not verified") + "\\nInstagram: " + (profile.instagram || "Not verified") + "\\nLinkedIn: " + (profile.linkedin || "Not verified") + "\\nSummary:\\n" + profile.summary + "\\nPublic research sources:\\n" + findings;
             }
             const enriched: Lead = { ...lead, company: companyPlaceholder ? companyName : lead.company, website: profile.website || lead.website || "", instagram: profile.instagram || lead.instagram || "", linkedin: profile.linkedin || lead.linkedin || "", researchProfile: profile as any, notes: [lead.notes || "", "PUBLIC COMPANY RESEARCH (" + profile.confidence.toUpperCase() + " confidence, " + profile.researchedAt + "):", profile.summary, "Sources: " + profile.sources.map(source => source.url).join(" | ")].filter(Boolean).join("\n").slice(0,12000) } as Lead;
             await db.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(enriched), lead.id]);
@@ -752,7 +822,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
           leadIds: [lead.id],
           actionType,
           task: valueFirst
-            ? "VALUE-FIRST RELATIONSHIP NURTURE. This is an unsolicited value message, not a sales step. Do not offer or mention an audit, breakdown, review, call, meeting, proposal, service or follow-up. Do not ask permission, ask a question, request a reply, include a CTA or add a link. Use the researched company profile and public source excerpts below. Select ONE specific, verifiable content, positioning, buyer-confidence or conversion gap. Explain why it matters to this company’s real-estate buyers and give ONE concrete change the team can implement immediately. No generic advice. The finished message must be 25–100 words in 2–4 concise sentences. If research does not prove a useful observation, do not draft. Prospect-specific research evidence: " + evidence + "\\nACTIVE WRITER CONFIGURATION: " + await getActiveAgentInstructions("writer")
+            ? "VALUE-FIRST RELATIONSHIP NURTURE. This is an unsolicited value message, not a sales step. Do not offer or mention an audit, breakdown, review, call, meeting, proposal, service or follow-up. Do not ask permission, ask a question, request a reply, include a CTA or add a link. If the evidence below is marked CRM-ONLY, continue only from the prospect's recorded words and the actual prior exchange; do not imply public research or make company-specific claims. Otherwise use the verified company research and cited public excerpts. Select ONE useful real-estate buyer-psychology or content-strategy insight that follows directly from the evidence and give ONE concrete action. No invented facts, URLs, deliverables or commitments. The finished message must be 25–100 words in 2–4 concise sentences. If the evidence does not support a useful message, do not draft. Prospect-specific evidence: " + evidence + "\\nACTIVE WRITER CONFIGURATION: " + await getActiveAgentInstructions("writer")
             : undefined
         });
         results[index] = { staged: result.staged || [], skipped: result.skipped || [] };

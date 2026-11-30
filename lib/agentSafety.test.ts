@@ -25,3 +25,9 @@ test("checks a saved conversation collection", () => {
   assert.equal(containsExplicitOptOut(["Can you send details?", "Stop messaging me"]), true);
   assert.equal(containsExplicitOptOut(["Not interested in the property", "Maybe later"]), false);
 });
+
+test("detects opt-outs embedded inside imported WhatsApp conversation transcripts", () => {
+  assert.equal(isExplicitOptOut("[30/11/2026, 09:10] Prospect: Please don't do that again."), true);
+  assert.equal(isExplicitOptOut("[14/05/2026, 17:42:05] Prospect: Good evening\\n[14/05/2026, 17:42:12] Prospect: Thank you I am not interested"), true);
+  assert.equal(isExplicitOptOut("[20/05/2026, 12:34:16] Prospect: Please and please\\n[20/05/2026, 12:34:19] Prospect: Thank you"), false);
+});
