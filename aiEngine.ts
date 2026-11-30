@@ -9,6 +9,7 @@
 import { Lead } from "./types";
 import { BUSINESS_CONTEXT, callClaude } from "./prompts";
 import { scoreLead, daysSince, hoursSince, SERVICE_VALUE, STAGE_PROBABILITY, today } from "./constants";
+import { buildHarryMemoryContext } from "./lib/harryMemory";
 
 // ─── Reasoning framework applied to every AI call ──────────────────────────
 export const REASONING_ENGINE_IDENTITY = `You are NOT an AI copywriter.
