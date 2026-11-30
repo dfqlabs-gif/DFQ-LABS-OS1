@@ -129,7 +129,7 @@ export async function researchProspectCompany(input: {
   const strongEvidence = ranked.filter(row => row.score >= Math.max(5, companyTokens.length * 2));
   const strongEvidenceCount = strongEvidence.length;
   const independentDomainCount = new Set(strongEvidence.map(row => hostOf(row.item.url)).filter(Boolean)).size;
-  const pageTokens=new Set(tokens(pageEvidence)),companyOnOfficialPage=!!links.website&&companyTokens.some(token=>pageTokens.has(token)),locationOnOfficialPage=!!links.website&&tokens(location).some(token=>pageTokens.has(token));
+  const pageTokens=new Set(tokens(pageEvidence)),companyOnOfficialPage=!!links.website&&companyTokens.some(token=>pageTokens.has(token)),locationOnOfficialPage=!!links.website&&pageEvidence.toLowerCase().includes(location.toLowerCase());
   const socialIdentitySupported=[links.instagram,links.linkedin,links.facebook].some(Boolean)&&selected.some(item=>!!SOCIAL_HOSTS[hostOf(item.url)]&&scoreResult(companyName,item,location)>=Math.max(8,companyTokens.length*2));
   const highConfidence=companyOnOfficialPage&&locationOnOfficialPage&&socialIdentitySupported&&independentDomainCount>=2&&verifiedSignalCount>=2;
   const mediumConfidence=(companyOnOfficialPage&&strongEvidenceCount>=1)||(socialIdentitySupported&&strongEvidenceCount>=2);
