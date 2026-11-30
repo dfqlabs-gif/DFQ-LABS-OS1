@@ -4120,7 +4120,6 @@ async function startServer() {
     process.exit(1);
   }
 })();
- THEN (metadata->>'wordCount')::int ELSE 0 END > 250 OR length(draft_content)>2700)");
     const priorWriterLog = await db.query("SELECT status FROM agent_logs WHERE agent_name='writer' ORDER BY created_at DESC LIMIT 1");
     if (priorWriterLog.rows[0]?.status === "halted_circuit_breaker") return res.status(423).json({ error: "Writer circuit breaker is active. A founder must reset it first." });
     const configResult = await db.query("SELECT brand_voice, buyer_psychology_pillars FROM agent_config WHERE id=1");
