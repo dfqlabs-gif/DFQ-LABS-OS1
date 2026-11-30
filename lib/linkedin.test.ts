@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { validateApprovedLinkedInDraft } from "./linkedin.js";
+import { validateApprovedLinkedInDraft, validateGeneratedLinkedInArticle } from "./linkedin.js";
 
 test("accepts exact approved LinkedIn content and counts Unicode code points", () => {
   const content = Array.from({length:150},(_,i)=>"word"+i).join(" ")+" 👋";
@@ -35,4 +35,12 @@ test("generated LinkedIn post rejects 694-word output",()=>{const long=Array.fro
 test("approved LinkedIn posts reject 300-word drafts",()=>{const content=Array.from({length:300},(_,i)=>"word"+i).join(" "),hash=createHash("sha256").update(content,"utf8").digest("hex");assert.throws(()=>validateApprovedLinkedInDraft(content,hash,Array.from(content).length),/150–250 words/);});
 test("generated LinkedIn post rejects short drafts", () => {
   assert.throws(() => validateGeneratedLinkedInDraft("Too short."), /too short/);
+});
+
+test("long-form LinkedIn articles use a separate 600–900 word manual-draft validator",()=>{
+ const article=Array.from({length:700},(_,i)=>"articleword"+i).join(" ");
+ const metrics=validateGeneratedLinkedInArticle(article);
+ assert.equal(metrics.wordCount,700);
+ assert.throws(()=>validateGeneratedLinkedInArticle("short article"),/600–900 words/);
+ assert.throws(()=>validateGeneratedLinkedInArticle(Array.from({length:901},(_,i)=>"word"+i).join(" ")),/600–900 words/);
 });
