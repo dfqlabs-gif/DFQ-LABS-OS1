@@ -800,10 +800,10 @@ async function sendTelegramPendingApprovals(chatId: string, limit = 8): Promise<
     const hash = telegramDraftHash(approvedDraft);
     const recipient = [leadName, lead.company].filter(Boolean).join(" · ") || "Unassigned prospect";
     const isLinkedInArticle = row.action_type === "linkedin_article";
-    const type = isLinkedInArticle ? "LINKEDIN ARTICLE" : String(row.metadata?.messageType || row.action_type || "").replace(/_/g, " ").toUpperCase();
+    const type = isLinkedInArticle ? "LINKEDIN FEED POST" : String(row.metadata?.messageType || row.action_type || "").replace(/_/g, " ").toUpperCase();
     const details = isLinkedInArticle
       ? [
-          "📝 LINKEDIN ARTICLE — FOUNDER REVIEW",
+          "📝 LINKEDIN FEED POST — FOUNDER REVIEW",
           "",
           "Topic: " + String(row.metadata?.topic || "DFQLABS thought leadership"),
           "Draft: " + String(row.metadata?.wordCount || approvedDraft.split(/\s+/).filter(Boolean).length) + " words",
@@ -1200,10 +1200,13 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       return;
     }
     if (intent.kind === "value_nurture") {
+      const runStartedAt = new Date().toISOString();
       await reply("Understood. I’m preparing " + intent.count + " value-first relationship messages. Each must contain one specific, evidence-based observation and one immediately useful recommendation—no audit offer, permission ask, pitch or CTA. Prospects without sufficient evidence will be skipped.");
-      await reply(await runManagerNurtureBatch(undefined, intent.count, false, true));
+      const batchSummary = await runManagerNurtureBatch(undefined, intent.count, false, true);
+      await reply(batchSummary);
+      const newDrafts = await db.query("SELECT COUNT(*)::int AS count FROM agent_queue WHERE action_type='value_dm' AND status='pending_approval' AND created_at >= $1::timestamptz", [runStartedAt]);
       const delivered = await sendTelegramPendingApprovals(chatId, 40);
-      await reply("Review queue: " + delivered + " draft card(s) submitted. Nothing was sent; founder approval is still required.");
+      await reply("Review cards submitted: " + delivered + ". Newly generated in this run: " + Number(newDrafts.rows[0]?.count || 0) + ". Cards may also include older pending drafts. Nothing was sent; founder approval is still required.");
       return;
     }
     if (intent.kind === "scout") {
@@ -2956,7 +2959,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
     ]);
     if (!saved.rowCount) throw new Error("LinkedIn draft was not saved; no existing draft was overwritten.");
     await db.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,$2,'linkedin_feed_post_generated',$3,$4::jsonb)", [randomUUID(), actor.userId, saved.rows[0].id, JSON.stringify({ topic })]);
-    await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer','success',$2,1,0,$3::jsonb)", [randomUUID(), "Generated a LinkedIn article draft for founder review.", JSON.stringify({ topic })]);
+    await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer','success',$2,1,0,$3::jsonb)", [randomUUID(), "Generated a LinkedIn feed post draft for founder review.", JSON.stringify({ topic })]);
     res.json({ ok: true, item: saved.rows[0] });
   } catch (error: any) {
     console.error("LinkedIn article generation failed:", String(error?.message || error).slice(0,250));
