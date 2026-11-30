@@ -298,7 +298,7 @@ export function LeadModal({ lead: initial, leads, onSave, onClose, role = "found
               {memory.signals.length > 0 && <div style={{ marginTop: 7 }}>
                 <div style={{ color: G, fontSize: 9, fontWeight: 700, marginBottom: 4 }}>CONVERSATION SIGNALS · SOURCE-LINKED</div>
                 {memory.signals.slice(-6).reverse().map(signal => <div key={signal.sourceId + signal.category} style={{ color: MUTED, fontSize: 9, lineHeight: 1.45, padding: "3px 0" }}>
-                  <b style={{ color: TEXT }}>{signal.category.replace(/_/g," ")}</b> · {signal.at.slice(0,10)} · {signal.text}
+                  <b style={{ color: TEXT }}>{signal.category.replace(/_/g," ")}</b> · {signal.at.slice(0,10)} · source {signal.sourceId} · {signal.text}
                 </div>)}
               </div>}
               <div style={{ color: G, fontSize: 9, fontWeight: 700, marginTop: 8 }}>FOUNDER MEMORY NOTES</div>
