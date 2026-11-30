@@ -43,7 +43,7 @@ test("company-name similarity from an unrelated foreign directory is not treated
  const profile=await researchProspectCompany({
   companyName:"Team Briller",city:"Abuja",
   search:async()=>({provider:"fixture",queries:[],results:[
-   {title:"Poul Stig Briller Information — Copenhagen construction directory",url:"https://rocketreach.co/poul-stig-briller-profile",snippet:"Construction business profile in Copenhagen Denmark."}
+   {title:"Poul Stig Briller Information — Copenhagen construction directory",url:"https://rocketreach.co/poul-stig-briller-profile",snippet:"Construction business profile in Copenhagen Denmark.",provider:"fixture"}
   ]})
  });
  assert.equal(profile.status,"insufficient");
@@ -53,8 +53,8 @@ test("Instagram post URLs are not promoted as official company profiles",async()
  const profile=await researchProspectCompany({
   companyName:"Example Gardens",city:"Abuja",
   search:async()=>({provider:"fixture",queries:[],results:[
-   {title:"Example Gardens Instagram post",url:"https://www.instagram.com/p/AbCdEf12345/",snippet:"Example Gardens real estate company in Abuja."},
-   {title:"Example Gardens official",url:"https://examplegardens.ng/",snippet:"Example Gardens property developer in Abuja."}
+   {title:"Example Gardens Instagram post",url:"https://www.instagram.com/p/AbCdEf12345/",snippet:"Example Gardens real estate company in Abuja.",provider:"fixture"},
+   {title:"Example Gardens official",url:"https://examplegardens.ng/",snippet:"Example Gardens property developer in Abuja.",provider:"fixture"}
   ]}),
   fetchImpl:async()=>new Response("<html><title>Example Gardens</title><body>Example Gardens is a property developer based in Abuja.</body></html>",{status:200,headers:{"content-type":"text/html"}})
  });
@@ -66,7 +66,7 @@ test("strong company match with an explicitly contradictory city is marked confl
  const profile=await researchProspectCompany({
   companyName:"Team Briller",city:"Abuja",
   search:async()=>({provider:"fixture",queries:[],results:[
-   {title:"Team Briller — based in Copenhagen",url:"https://rocketreach.co/team-briller",snippet:"Team Briller is a construction and real estate development company based in Copenhagen."}
+   {title:"Team Briller — based in Copenhagen",url:"https://rocketreach.co/team-briller",snippet:"Team Briller is a construction and real estate development company based in Copenhagen.",provider:"fixture"}
   ]})
  });
  assert.equal(profile.status,"conflicting");
