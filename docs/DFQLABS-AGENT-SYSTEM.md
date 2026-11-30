@@ -5,8 +5,10 @@ This implementation lives inside the existing DFQLABS OS 1 Express/React/Postgre
 ## Operating boundary
 
 - Default mode is `queue_only`. Autopilot is deliberately unavailable.
-- Scout discoveries, generated DMs, follow-ups, inbound reply drafts, and LinkedIn articles are staged for founder review.
-- Only a WhatsApp message explicitly approved by a founder can enter the dispatcher.
+- Scout discoveries, generated DMs, follow-ups, inbound responses and LinkedIn feed posts are staged for founder review.
+- Inbound auto-replies are disabled for all installations; inbound responses remain drafts.
+- Only an exact WhatsApp draft explicitly approved by a founder can enter the central dispatcher.
+- WhatsApp dispatch is globally serialized with a persistent PostgreSQL state row and a minimum 180-second interval across agents and campaigns.
 - LinkedIn articles are never auto-published.
 - Do-not-contact controls override approvals and are checked again immediately before sending.
 - DFQ-MAN and OS2 are separate projects and are not part of this system.
@@ -17,9 +19,9 @@ This implementation lives inside the existing DFQLABS OS 1 Express/React/Postgre
 | --- | --- | --- |
 | 08:00 daily | Scout | Uses Gemini Google Search grounding to find up to 10 real-estate businesses; stages sourced candidates. City rotation: Abuja, Lagos, Port Harcourt. |
 | 09:00 daily | Writer | Selects up to 10 eligible, untouched CRM leads and stages context-aware first messages. |
-| 10:00 Monday/Thursday | Writer | Stages a 600–900 word LinkedIn thought-leadership article. |
+| 10:00 Monday/Thursday | Writer | Stages a 150–250 word LinkedIn feed post; long-form only on explicit request. |
 | 14:00 daily | Closer | Finds eligible 48–72 hour waiting threads and stages fresh follow-ups. |
-| Every 45–90 seconds | Dispatcher | Sends at most one approved WhatsApp item per tick, subject to caps, DNC and bridge status. |
+| Every 7 seconds | Dispatcher | Checks the queue; the persistent global gate permits no more than one send every 180 seconds. |
 
 The scheduler runs inside the existing OS1 web process. PostgreSQL advisory locks and a schedule ledger prevent duplicate runs across multiple instances/restarts. No separate worker or cron service is provisioned.
 
@@ -60,6 +62,8 @@ The bridge currently handles one-to-one text messages and common text captions. 
 - Approving a LinkedIn article marks it ready for manual publishing only.
 - Approving an outbound message places it in the dispatcher. If WhatsApp is not connected, it remains approved.
 - The dispatcher rechecks lead-level and phone-level suppression immediately before sending, records the message through the existing canonical outbound commit path, and stores the WhatsApp external message ID.
+- A persistent `whatsapp_dispatch_state` row reserves a 180-second lease before each external send. Confirmed sends start the next 180-second window from delivery time; uncertain attempts also consume the safety window.
+- No other agent sends WhatsApp directly. All inbound responses remain drafts requiring founder approval.
 - A send with an uncertain outcome is marked failed for manual verification; it is not automatically retried.
 
 ## Daily caps
@@ -74,6 +78,18 @@ The bridge currently handles one-to-one text messages and common text captions. 
 The system conservatively detects clear communication opt-outs (for example, “stop”, “unsubscribe”, “remove me”, and “I'm not interested”) without treating “not interested in this property” as an opt-out. Matched leads receive a lead-level DNC flag. An unmatched sender who opts out is stored in a phone-level suppression table so creating a lead later cannot silently re-enable outreach.
 
 Founders can review lead-level DNC records and unmatched phone suppressions. Remove a suppression only after explicit opt-in.
+
+## Agent governance and controlled optimisation
+
+Harry can inspect agent versions and recent run outcomes, draft replacement instructions, and run deterministic structural/safety checks. Prompts are versioned in `agent_prompt_registry` and `agent_prompt_versions`. Harry can propose and evaluate a version, but activation requires an explicit founder command. Previous versions remain available for rollback. Immutable execution controls (founder approval, do-not-contact, WhatsApp global rate limiting and LinkedIn publishing validation) remain in code and cannot be weakened by prompt changes.
+
+Telegram commands:
+- `agent status`
+- `optimize agent writer` (also closer, linkedin_writer, scout, inbox_sync, dispatcher)
+- `evaluate agent writer version N`
+- `activate agent writer version N`
+
+Evaluation is a structural safety gate, not proof of real-world performance. Monitor new versions in staging.
 
 ## Circuit breakers and audit
 
