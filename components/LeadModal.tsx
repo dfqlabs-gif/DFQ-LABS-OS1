@@ -129,6 +129,27 @@ interface LeadModalProps {
 export function LeadModal({ lead: initial, leads, onSave, onClose, role = "founder", onOpenExisting, onMerge, onLeadCommitted }: LeadModalProps) {
   const [lead, setLead] = useState<Lead>(initial);
   const set = (k: keyof Lead, v: any) => setLead(p => ({ ...p, [k]: v }));
+  const [harryNoteDraft, setHarryNoteDraft] = useState("");
+  const addHarryNote = () => {
+    const content = harryNoteDraft.trim();
+    if (!content) return;
+    const now = new Date().toISOString();
+    const memory = lead.harryMemory || { version: 1 as const, notes: [], updatedAt: now };
+    set("harryMemory", {
+      ...memory,
+      notes: [...memory.notes, {
+        id: "hm-" + Math.random().toString(36).slice(2, 10),
+        content,
+        category: "CONTEXT" as const,
+        evidence: "VERIFIED_FACT" as const,
+        source: "Founder-entered CRM memory note",
+        createdAt: now,
+        createdBy: "Founder",
+      }],
+      updatedAt: now,
+    });
+    setHarryNoteDraft("");
+  };
 
   // Whether this modal was opened on a lead that doesn't exist in the shared
   // dataset yet — required-field validation and duplicate checks only apply
@@ -241,6 +262,25 @@ export function LeadModal({ lead: initial, leads, onSave, onClose, role = "found
           </button>
         </div>
         
+        {role === "founder" && !isNewLead && (
+          <div style={{ border: `1px solid ${G_BORDER}`, background: "rgba(0,212,255,0.035)", borderRadius: 8, padding: 11, marginBottom: 12 }}>
+            <div style={{ color: G, fontSize: 9, fontWeight: 800, letterSpacing: "0.1em", marginBottom: 8 }}>HARRY MEMORY · FOUNDER CONTROL</div>
+            <Fld label="Relationship classification (founder correction)">
+              <select value={lead.harryMemory?.relationshipOverride || ""} onChange={e => {
+                const now = new Date().toISOString();
+                const current = lead.harryMemory || { version: 1 as const, notes: [], updatedAt: now };
+                set("harryMemory", { ...current, relationshipOverride: (e.target.value || undefined) as any, updatedAt: now });
+              }} style={iStyle}>
+                <option value="">Auto-derived from CRM history</option>
+                {["COLD","CONTACTED","WARM","ESTABLISHED","COMMERCIAL","DORMANT","NURTURE","CLOSED_WON","CLOSED_LOST"].map(value => <option key={value} value={value}>{value.replace(/_/g," ")}</option>)}
+              </select>
+            </Fld>
+            <div style={{ color: MUTED, fontSize: 10, margin: "7px 0" }}>Founder notes are stored with the lead and included in Harry's shared AI context. Original messages remain unchanged.</div>
+            {(lead.harryMemory?.notes || []).map(note => <div key={note.id} style={{ fontSize: 10, color: TEXT, padding: "5px 0", borderTop: `1px solid ${BORDER}` }}>{note.content}<div style={{ color: MUTED, fontSize: 9 }}>{note.createdAt.slice(0,10)} · {note.evidence}</div></div>)}
+            <textarea value={harryNoteDraft} onChange={e => setHarryNoteDraft(e.target.value)} placeholder="Add a verified fact or correction Harry should remember…" rows={2} style={{ ...iStyle, resize: "vertical", marginTop: 7 }} />
+            <button type="button" onClick={addHarryNote} disabled={!harryNoteDraft.trim()} style={{ marginTop: 6, border: `1px solid ${G_BORDER}`, color: G, background: "transparent", borderRadius: 5, padding: "6px 9px", fontSize: 10, cursor: "pointer", opacity: harryNoteDraft.trim() ? 1 : .5 }}>Add memory note</button>
+          </div>
+        )}
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="lead-modal-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             <Fld label="Contact Name">
