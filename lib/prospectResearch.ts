@@ -2,7 +2,7 @@ import { searchWebWithFallback, type WebSearchResult } from "./webSearch.js";
 
 export interface ProspectResearchProfile {
   companyName: string;
-  status: "verified" | "partial" | "insufficient";
+  status: "verified" | "probable" | "insufficient" | "conflicting";
   confidence: "high" | "medium" | "low";
   summary: string;
   pageEvidence: string;
@@ -131,9 +131,19 @@ export async function researchProspectCompany(input: {
   const pageEvidence = links.website ? await fetchWebsiteEvidence(links.website, input.fetchImpl || fetch) : "";
   const pageTokens=new Set(tokens(pageEvidence)),companyOnOfficialPage=!!links.website&&companyTokens.some(token=>pageTokens.has(token)),locationOnOfficialPage=!!links.website&&pageEvidence.toLowerCase().includes(location.toLowerCase());
   const socialIdentitySupported=[links.instagram,links.linkedin,links.facebook].some(Boolean)&&selected.some(item=>!!SOCIAL_HOSTS[hostOf(item.url)]&&scoreResult(companyName,item,location)>=Math.max(8,companyTokens.length*2));
+  const targetCity=location.split(",")[0].trim().toLowerCase();
+  const conflictingLocationEvidence=ranked.some(row=>{
+    if(row.score<Math.max(5,companyTokens.length*2))return false;
+    const text=row.item.title+" "+row.item.snippet;
+    const claim=/\\b(?:based|located|headquartered)\\s+in\\s+([A-Z][A-Za-z-]+)/.exec(text);
+    if(!claim)return false;
+    const claimedCity=claim[1].toLowerCase();
+    return claimedCity!==targetCity&&!["nigeria","ghana","kenya","canada","usa","uk","uae"].includes(claimedCity)&&!text.toLowerCase().includes(targetCity);
+  });
   const highConfidence=companyOnOfficialPage&&locationOnOfficialPage&&socialIdentitySupported&&independentDomainCount>=2&&verifiedSignalCount>=2;
   const mediumConfidence=(companyOnOfficialPage&&strongEvidenceCount>=1)||(socialIdentitySupported&&strongEvidenceCount>=2);
-  const confidence=highConfidence?"high":mediumConfidence?"medium":"low",status=highConfidence?"verified":mediumConfidence?"partial":"insufficient";
+  const confidence=conflictingLocationEvidence?"low":highConfidence?"high":mediumConfidence?"medium":"low";
+  const status=conflictingLocationEvidence?"conflicting":highConfidence?"verified":mediumConfidence?"probable":"insufficient";
   const summary = [sources.slice(0, 5).map(source => source.title + ": " + source.excerpt).join("\n"), pageEvidence].filter(Boolean).join("\n\n").slice(0, 10000);
   return {
     companyName, status, confidence, summary, pageEvidence,
