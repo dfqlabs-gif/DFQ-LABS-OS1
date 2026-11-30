@@ -176,3 +176,20 @@ test("Sales Brain blocks outbound drafts when an engaged lead has no reliable ti
   );
   assert.equal(generated, false);
 });
+
+test("extracts prospect requests, objections, agreements and DFQLABS promises with source IDs", () => {
+  const lead = base({
+    conversationLog: [
+      { id: "req-1", ts: "2026-11-01T10:00:00Z", type: "reply", direction: "inbound", label: "Reply", text: "Could you send the title documents?", by: "Prospect" },
+      { id: "obj-1", ts: "2026-11-02T10:00:00Z", type: "reply", direction: "inbound", label: "Reply", text: "We are concerned about the budget.", by: "Prospect" },
+      { id: "agree-1", ts: "2026-11-03T10:00:00Z", type: "reply", direction: "inbound", label: "Reply", text: "Yes, let's talk.", by: "Prospect" },
+      { id: "promise-1", ts: "2026-11-04T10:00:00Z", type: "dm", direction: "outbound", label: "Message", text: "I'll send the strategy breakdown tomorrow.", by: "Alex" },
+    ],
+  });
+  const memory = buildHarryMemory(lead);
+  assert.deepEqual(memory.signals.map(signal => signal.category), [
+    "PROSPECT_REQUEST", "PROSPECT_OBJECTION", "PROSPECT_AGREEMENT", "DFQLABS_COMMITMENT",
+  ]);
+  assert.deepEqual(memory.signals.map(signal => signal.sourceId), ["req-1", "obj-1", "agree-1", "promise-1"]);
+  assert.match(buildHarryMemoryContext(lead), /source:req-1/);
+});
