@@ -285,7 +285,7 @@ export function LeadModal({ lead: initial, leads, onSave, onClose, role = "found
                 <select value={lead.harryMemory?.relationshipOverride || ""} onChange={e => {
                   const now = new Date().toISOString();
                   const current = lead.harryMemory || { version: 1 as const, notes: [], updatedAt: now };
-                  set("harryMemory", { ...current, relationshipOverride: (e.target.value || undefined) as any, updatedAt: now });
+                  set("harryMemory", { ...current, relationshipOverride: (e.target.value || null) as any, updatedAt: now });
                 }} style={iStyle}>
                   <option value="">Auto-derived from CRM history</option>
                   {["COLD","CONTACTED","WARM","ESTABLISHED","COMMERCIAL","DORMANT","NURTURE","CLOSED_WON","CLOSED_LOST"].map(value => <option key={value} value={value}>{value.replace(/_/g," ")}</option>)}
