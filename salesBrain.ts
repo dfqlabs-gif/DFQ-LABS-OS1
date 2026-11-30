@@ -7,6 +7,7 @@ import { ALL_MESSAGE_TYPES, MESSAGE_TYPE_RULES } from "./lib/messageTypes";
 import { addDays } from "./constants";
 import { buildLeadContext, buildTimeline, runAI, stageObjective, stripMarkdown } from "./aiEngine";
 import { ABUJA_BUYER_INTELLIGENCE } from "./lib/abujaBuyerIntelligence";
+import { buildHarryMemory } from "./lib/harryMemory";
 
 export interface SalesBrainResult {
   leadId: string;
@@ -122,6 +123,10 @@ export async function runSalesBrainWithGenerator(
   generate: SalesBrainGenerator,
 ): Promise<SalesBrainResult> {
   const requested = options.requestedMessageType || "FOLLOW_UP";
+  const memory = buildHarryMemory(lead);
+  if (memory.requiresFounderReview) {
+    throw new Error("Harry needs a founder timeline review before drafting for this lead: the CRM shows prior engagement but does not contain a reliable timestamp for the meaningful interaction history. Review and correct the lead timeline, then retry.");
+  }
   let result = normalise(lead, jsonFromModel(await generate(prompt(lead, options), 1200)), requested);
   const failure = validateSalesBrainMessage(result.message, result.messageType);
   if (failure) result = normalise(lead, jsonFromModel(await generate(prompt(lead, options, failure), 1200)), requested, true);
