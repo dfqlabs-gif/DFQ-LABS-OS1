@@ -57,6 +57,8 @@ export interface HarryMemorySnapshot {
   commitments: Array<{ text: string; sourceId: string; at: string; confidence: "REASONABLE_OBSERVATION" }>;
   events: Array<{ id: string; at: string; direction: string; label: string; text: string }>;
   rollingSummary: string[];
+  evidenceConfidence: "HIGH" | "MODERATE" | "LOW";
+  memoryUpdatedAt: string | null;
   notes: HarryMemoryNote[];
 }
 
@@ -166,7 +168,9 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
     firstContactAt: iso(firstContact), lastOutboundAt: iso(lastOutbound), lastInboundAt: iso(lastInbound),
     lastMeaningfulInteractionAt: lastMeaningfulIso, daysSinceMeaningfulInteraction: elapsed,
     outboundCount: allEvents.filter(e => e.direction === "outbound").length, followUpCount: Math.max(0, lead.followUpCount || 0),
-    auditDelivered, meetingBooked, proposalSent, commitments, events: eventsForSummary, rollingSummary: summary, notes,
+    auditDelivered, meetingBooked, proposalSent, commitments, events: eventsForSummary, rollingSummary: summary,
+    evidenceConfidence: allEvents.length >= 5 ? "HIGH" : allEvents.length > 0 ? "MODERATE" : "LOW",
+    memoryUpdatedAt: lead.harryMemory?.updatedAt || null, notes,
   };
 }
 
@@ -184,6 +188,8 @@ export function buildHarryMemoryContext(lead: Lead, now = new Date()): string {
   );
   return `=== HARRY PERSISTENT PROSPECT MEMORY (derived from saved OS1 CRM records) ===
 Relationship: ${m.relationship}
+Available-history evidence confidence: ${m.evidenceConfidence} (this describes recorded evidence, not guaranteed completeness)
+Founder memory last updated: ${m.memoryUpdatedAt || "No founder memory update recorded"}
 Underlying relationship before dormancy/override: ${m.underlyingRelationship}
 Elapsed-time classification: ${m.temporalStatus}
 First recorded contact evidence: ${m.firstContactAt || "UNKNOWN"}
