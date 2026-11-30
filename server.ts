@@ -786,7 +786,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
               ].filter(Boolean).join("\\n").trim();
               const meaningfulInbound = inboundEvidence
                 .replace(/\\[[^\\]]{4,100}\\]\\s*[^:]{1,100}:\\s*/g, " ")
-                .replace(/\\b(no replies?|no reply|no response|none|n\\/a)\\b/gi, " ")
+                .replace(/\\b(no\\s+(?:i\\s+)?repl(?:y|ies|ie)|no\\s+response|without\\s+(?:any\\s+)?response|none|n\\/a)\\b/gi, " ")
                 .trim();
               const channelBoundary = /text me on my page|message me on my page|contact me on (?:my )?(?:instagram|facebook|linkedin) page|not here|use (?:my|the) page instead/i.test(inboundEvidence);
               const handleRequestWithoutKnownHandle = /send me your (?:ig|instagram) (?:page )?handle|what is your (?:ig|instagram) handle/i.test(inboundEvidence) && !lead.instagram;
