@@ -38,7 +38,7 @@ function contentHash(value: string): string {
 }
 
 test("LinkedIn approval integrity preserves exact Unicode content", () => {
-  const draft = Array.from({ length: 150 }, (_, i) => "AbujaBuyerEvidence" + i).join(" ") + " 🏡";
+  const draft = Array.from({ length: 150 }, (_, i) => "w" + i).join(" ") + " 🏡";
   const result = validateApprovedLinkedInDraft(draft, contentHash(draft), Array.from(draft).length);
   assert.equal(result.contentHash, contentHash(draft));
   assert.equal(result.characterCount, Array.from(draft).length);
