@@ -280,6 +280,8 @@ export function LeadModal({ lead: initial, leads, onSave, onClose, role = "found
                 <div><div style={{ color: MUTED, fontSize: 9 }}>TIME SINCE MEANINGFUL CONTACT</div><div style={{ color: TEXT, fontSize: 11, fontWeight: 700 }}>{memory.daysSinceMeaningfulInteraction === null ? "Unknown" : `${memory.daysSinceMeaningfulInteraction} days · ${memory.temporalStatus.replace(/_/g," ")}`}</div></div>
                 <div><div style={{ color: MUTED, fontSize: 9 }}>LAST OUTBOUND</div><div style={{ color: TEXT, fontSize: 10 }}>{memory.lastOutboundAt ? new Date(memory.lastOutboundAt).toLocaleDateString("en-GB") : "Not recorded"}</div></div>
                 <div><div style={{ color: MUTED, fontSize: 9 }}>LAST INBOUND</div><div style={{ color: TEXT, fontSize: 10 }}>{memory.lastInboundAt ? new Date(memory.lastInboundAt).toLocaleDateString("en-GB") : "Not recorded"}</div></div>
+                <div><div style={{ color: MUTED, fontSize: 9 }}>EVIDENCE CONFIDENCE</div><div style={{ color: TEXT, fontSize: 10 }}>{memory.evidenceConfidence} · recorded history only</div></div>
+                <div><div style={{ color: MUTED, fontSize: 9 }}>MEMORY LAST UPDATED</div><div style={{ color: TEXT, fontSize: 10 }}>{memory.memoryUpdatedAt ? new Date(memory.memoryUpdatedAt).toLocaleDateString("en-GB") : "Derived from CRM history"}</div></div>
               </div>
               <Fld label="Relationship classification (founder correction)">
                 <select value={lead.harryMemory?.relationshipOverride || ""} onChange={e => {
