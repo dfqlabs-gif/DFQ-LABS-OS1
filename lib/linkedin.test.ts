@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { validateApprovedLinkedInDraft, validateGeneratedLinkedInArticle } from "./linkedin.js";
+import { parseLinkedInCommand, validateApprovedLinkedInDraft, validateGeneratedLinkedInArticle } from "./linkedin.js";
 
 test("accepts exact approved LinkedIn content and counts Unicode code points", () => {
   const content = Array.from({length:150},(_,i)=>"word"+i).join(" ")+" 👋";
@@ -43,4 +43,11 @@ test("long-form LinkedIn articles use a separate 600–900 word manual-draft val
  assert.equal(metrics.wordCount,700);
  assert.throws(()=>validateGeneratedLinkedInArticle("short article"),/600–900 words/);
  assert.throws(()=>validateGeneratedLinkedInArticle(Array.from({length:901},(_,i)=>"word"+i).join(" ")),/600–900 words/);
+});
+
+test("LinkedIn commands keep feed posts and long-form articles distinct",()=>{
+ assert.deepEqual(parseLinkedInCommand("/linkedin article Buyer hesitation after viewing"),{contentType:"article",topic:"Buyer hesitation after viewing"});
+ assert.deepEqual(parseLinkedInCommand("/linkedin post Trust signals in off-plan sales"),{contentType:"feed_post",topic:"Trust signals in off-plan sales"});
+ assert.deepEqual(parseLinkedInCommand("Write a LinkedIn article about title confidence"),{contentType:"article",topic:"about title confidence"});
+ assert.equal(parseLinkedInCommand("Tell me about real estate content"),null);
 });
