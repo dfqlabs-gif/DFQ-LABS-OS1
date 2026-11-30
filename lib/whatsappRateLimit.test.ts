@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { WHATSAPP_MIN_INTERVAL_MS, getWhatsAppDispatchWaitMs, isWhatsAppDispatchAllowed } from "./whatsappRateLimit.js";
+import { WHATSAPP_MIN_INTERVAL_MS, WHATSAPP_MIN_INTERVAL_SECONDS, WHATSAPP_DISPATCH_LEASE_SECONDS, WHATSAPP_LEASE_HEARTBEAT_MS, getWhatsAppDispatchWaitMs, isWhatsAppDispatchAllowed } from "./whatsappRateLimit.js";
 
 test("global WhatsApp interval is exactly 180 seconds", () => {
   assert.equal(WHATSAPP_MIN_INTERVAL_MS, 180000);
