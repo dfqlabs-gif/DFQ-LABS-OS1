@@ -82,7 +82,7 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
 
   const outboundRecords = (lead.outboundMessages || []).filter(m => m.status === "SENT" && dateMs(m.sentAt));
   const firstContact = [
-    dateMs(lead.dateAdded), ...events.map(e => dateMs(e.at)),
+    ...events.map(e => dateMs(e.at)),
     ...outboundRecords.map(m => dateMs(m.sentAt)),
   ].filter((x): x is number => x !== null).sort((a, b) => a - b)[0] ?? null;
   const outboundTimes = [
@@ -138,7 +138,7 @@ export function buildHarryMemoryContext(lead: Lead, now = new Date()): string {
   return `=== HARRY PERSISTENT PROSPECT MEMORY (derived from saved OS1 CRM records) ===
 Relationship: ${m.relationship}
 Elapsed-time classification: ${m.temporalStatus}
-First contact: ${m.firstContactAt || "UNKNOWN"}
+First recorded contact evidence: ${m.firstContactAt || "UNKNOWN"}
 Last outbound: ${m.lastOutboundAt || "UNKNOWN"}
 Last inbound: ${m.lastInboundAt || "UNKNOWN"}
 Last meaningful interaction: ${m.lastMeaningfulInteractionAt || "UNKNOWN"}
