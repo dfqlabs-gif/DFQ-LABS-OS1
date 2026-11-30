@@ -19,7 +19,7 @@ test("allows evidence-led value without CTA", () => {
   assert.equal(validateOutboundPolicy("Your project page lists amenities but does not show dated construction updates. Add a monthly progress note beside each project so buyers can assess delivery evidence before enquiring.", { messageType: "VALUE_DM" }).allowed, true);
 });
 test("a documented prospect request permits fulfilment language, not sales", () => {
-  assert.equal(validateOutboundPolicy("As requested, here is the audit you asked us to prepare.", { messageType: "FOLLOW_UP", explicitProspectRequest: true, prospectRequestEvidence: "Prospect asked us to send the audit in WhatsApp on 28 November." }).allowed, true);
+  assert.equal(validateOutboundPolicy("As requested, I'll put that breakdown together and send it over.", { messageType: "FOLLOW_UP", explicitProspectRequest: true, prospectRequestEvidence: "Prospect asked us to send the audit in WhatsApp on 28 November." }).allowed, true);
   assert.equal(validateOutboundPolicy("As requested, here is the audit. Book a call to buy our package.", { messageType: "FOLLOW_UP", explicitProspectRequest: true, prospectRequestEvidence: "Prospect asked us to send the audit in WhatsApp on 28 November." }).allowed, false);
 });
 
