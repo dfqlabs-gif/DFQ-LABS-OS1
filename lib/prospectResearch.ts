@@ -135,7 +135,7 @@ export async function researchProspectCompany(input: {
   const conflictingLocationEvidence=ranked.some(row=>{
     if(row.score<Math.max(5,companyTokens.length*2))return false;
     const text=row.item.title+" "+row.item.snippet;
-    const claim=/\\b(?:based|located|headquartered)\\s+in\\s+([A-Z][A-Za-z-]+)/.exec(text);
+    const claim=/\b(?:based|located|headquartered)\s+in\s+([A-Z][A-Za-z-]+)/.exec(text);
     if(!claim)return false;
     const claimedCity=claim[1].toLowerCase();
     return claimedCity!==targetCity&&!["nigeria","ghana","kenya","canada","usa","uk","uae"].includes(claimedCity)&&!text.toLowerCase().includes(targetCity);
