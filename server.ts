@@ -34,7 +34,7 @@ import { qualifyProspectPageResearch, validateValueDmDraft } from "./lib/valueDm
 import { researchProspectCompany } from "./lib/prospectResearch";
 import { validateOutboundPolicy } from "./lib/outboundPolicy";
 import { getAgentSandboxFixture, validateAgentSandboxOutput } from "./lib/agentEvaluation";
-import { WHATSAPP_MIN_INTERVAL_SECONDS } from "./lib/whatsappRateLimit";
+import { WHATSAPP_MIN_INTERVAL_SECONDS, WHATSAPP_DISPATCH_LEASE_SECONDS, WHATSAPP_LEASE_HEARTBEAT_MS } from "./lib/whatsappRateLimit";
 import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle, validateGeneratedLinkedInDraft } from "./lib/linkedin";
 
 dotenv.config();
@@ -2630,9 +2630,13 @@ async function dispatchApprovedQueue(): Promise<void> {
     // Keep the lead row locked through the final DNC check and WhatsApp handoff.
     // If delivery becomes uncertain, the queue is failed for manual verification and is never auto-retried.
     await client.query("UPDATE agent_queue SET metadata=metadata || $1::jsonb WHERE id=$2 AND status='sending'", [JSON.stringify({ outboundId: outbound.id, leadId: lead.id }), claimedItem.id]);
-    await client.query("UPDATE whatsapp_dispatch_state SET last_attempt_at=NOW(), next_allowed_at=NOW()+($2::int * INTERVAL '1 second'), last_queue_item_id=$1, last_result='attempting', updated_at=NOW() WHERE id=1", [claimedItem.id, WHATSAPP_MIN_INTERVAL_SECONDS]);
+    await client.query("UPDATE whatsapp_dispatch_state SET last_attempt_at=NOW(), next_allowed_at=NOW()+($2::int * INTERVAL '1 second'), last_queue_item_id=$1, last_result='attempting', updated_at=NOW() WHERE id=1", [claimedItem.id, WHATSAPP_DISPATCH_LEASE_SECONDS]);
     await client.query("COMMIT");
-    const delivery = await whatsappBridge.sendText(phone.international, claimedItem.draft_content);
+    const leaseHeartbeat = setInterval(() => {
+      void db.query("UPDATE whatsapp_dispatch_state SET next_allowed_at=NOW()+($2::int * INTERVAL '1 second'),updated_at=NOW() WHERE id=1 AND last_queue_item_id=$1 AND last_result='attempting'", [claimedItem.id, WHATSAPP_DISPATCH_LEASE_SECONDS]).catch(error => console.error("WhatsApp dispatch lease heartbeat failed:", String(error?.message || error).slice(0,200)));
+    }, WHATSAPP_LEASE_HEARTBEAT_MS);
+    leaseHeartbeat.unref?.();
+    const delivery = await whatsappBridge.sendText(phone.international, claimedItem.draft_content).finally(() => clearInterval(leaseHeartbeat));
     if (!delivery.messageId) throw new Error("WhatsApp returned no message ID; delivery outcome is uncertain. Verify manually before retrying.");
     const sentAt = new Date().toISOString();
     await db.query("UPDATE whatsapp_dispatch_state SET last_sent_at=$1::timestamptz, next_allowed_at=$1::timestamptz+($2::int * INTERVAL '1 second'), last_result='sent', updated_at=NOW() WHERE id=1", [sentAt, WHATSAPP_MIN_INTERVAL_SECONDS]);
