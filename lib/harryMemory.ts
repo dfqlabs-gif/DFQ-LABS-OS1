@@ -59,6 +59,8 @@ export interface HarryMemorySnapshot {
   rollingSummary: string[];
   evidenceConfidence: "HIGH" | "MODERATE" | "LOW";
   memoryUpdatedAt: string | null;
+  requiresFounderReview: boolean;
+  reviewReason: string | null;
   notes: HarryMemoryNote[];
 }
 
@@ -170,7 +172,10 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
     outboundCount: allEvents.filter(e => e.direction === "outbound").length, followUpCount: Math.max(0, lead.followUpCount || 0),
     auditDelivered, meetingBooked, proposalSent, commitments, events: eventsForSummary, rollingSummary: summary,
     evidenceConfidence: allEvents.length >= 5 ? "HIGH" : allEvents.length > 0 ? "MODERATE" : "LOW",
-    memoryUpdatedAt: lead.harryMemory?.updatedAt || null, notes,
+    memoryUpdatedAt: lead.harryMemory?.updatedAt || null,
+    requiresFounderReview: lead.status !== "New" && elapsed === null,
+    reviewReason: lead.status !== "New" && elapsed === null ? "This lead has a non-new CRM stage but no reliable timestamp for its meaningful interaction history. Review the timeline before sending a time-sensitive follow-up." : null,
+    notes,
   };
 }
 
@@ -189,7 +194,7 @@ export function buildHarryMemoryContext(lead: Lead, now = new Date()): string {
   return `=== HARRY PERSISTENT PROSPECT MEMORY (derived from saved OS1 CRM records) ===
 Relationship: ${m.relationship}
 Available-history evidence confidence: ${m.evidenceConfidence} (this describes recorded evidence, not guaranteed completeness)
-Founder memory last updated: ${m.memoryUpdatedAt || "No founder memory update recorded"}
+Founder memory last updated: ${m.memoryUpdatedAt || "No founder memory update recorded"}\nFounder review required: ${m.requiresFounderReview ? "YES — " + m.reviewReason : "NO timeline warning detected"}
 Underlying relationship before dormancy/override: ${m.underlyingRelationship}
 Elapsed-time classification: ${m.temporalStatus}
 First recorded contact evidence: ${m.firstContactAt || "UNKNOWN"}
@@ -223,6 +228,6 @@ MANDATORY MEMORY RULES:
 - Possible commitments above are observations, not proof of non-delivery.
 - Do not claim an audit, meeting or proposal occurred unless the CRM stage or source records establish it.
 - Cite no fact in outward-facing copy that is not supported by CRM evidence or a verified research source.
-- If history is incomplete or conflicting, flag the uncertainty instead of inventing context.
+- If elapsed time is UNKNOWN, do not describe the interaction as recent, stale, or months ago. Flag the missing timeline for founder review before sending a time-sensitive follow-up.\n- If history is incomplete or conflicting, flag the uncertainty instead of inventing context.
 === END HARRY MEMORY ===`;
 }
