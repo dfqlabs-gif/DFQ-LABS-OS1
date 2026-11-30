@@ -20,7 +20,7 @@ export interface HarryMemoryNote {
 }
 export interface HarryMemory {
   version: 1;
-  relationshipOverride?: HarryRelationship;
+  relationshipOverride?: HarryRelationship | null;
   notes: HarryMemoryNote[];
   updatedAt: string;
 }
@@ -33,6 +33,7 @@ export function mergeHarryMemory(current?: HarryMemory, incoming?: HarryMemory):
   return {
     ...current,
     ...incoming,
+    relationshipOverride: Object.prototype.hasOwnProperty.call(incoming, "relationshipOverride") ? incoming.relationshipOverride : current?.relationshipOverride,
     version: 1,
     notes: [...notesById.values()],
     updatedAt: incoming.updatedAt || current?.updatedAt || new Date().toISOString(),
@@ -120,7 +121,7 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
     .sort((a, b) => (dateMs(a.at) || 0) - (dateMs(b.at) || 0));
 
   const outboundRecords = (lead.outboundMessages || []).filter(m => m.status === "SENT" && dateMs(m.sentAt));
-  const eventOutboundIds = new Set((lead.conversationLog || []).map(e => e.outboundId).filter(Boolean));
+  const eventOutboundIds = new Set((lead.conversationLog || []).filter(e => e.status !== "reversed").map(e => e.outboundId).filter(Boolean));
   const outboundOnlyEvents = outboundRecords
     .filter(m => !eventOutboundIds.has(m.id))
     .map(m => ({ id: m.id, at: m.sentAt!, direction: "outbound", label: `${m.messageType} sent (outbound record)`, text: m.messageText || "" }));
