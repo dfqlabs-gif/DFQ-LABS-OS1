@@ -30,7 +30,8 @@ test("recognises a 120-day gap without erasing the relationship", () => {
   ] });
   const memory = buildHarryMemory(lead, new Date("2026-11-30T10:00:00Z"));
   assert.equal(memory.temporalStatus, "LONG_DORMANT");
-  assert.equal(memory.relationship, "WARM");
+  assert.equal(memory.underlyingRelationship, "WARM");
+  assert.equal(memory.relationship, "DORMANT");
 });
 
 test("retains source references in memory context", () => {
@@ -51,4 +52,61 @@ test("recognises completed audit stage", () => {
   const lead = base({ status: "Audit Delivered" });
   assert.equal(buildHarryMemory(lead).auditDelivered, true);
   assert.match(buildHarryMemoryContext(lead), /Audit delivered according to CRM stage: YES/);
+});
+
+test("does not invent elapsed time when there is no timestamped interaction", () => {
+  const lead = base({ dateAdded: "2026-01-01", dmText: "Opening message" });
+  const memory = buildHarryMemory(lead, new Date("2026-11-30T10:00:00Z"));
+  assert.equal(memory.firstContactAt, null);
+  assert.equal(memory.temporalStatus, "UNKNOWN");
+  assert.equal(memory.daysSinceMeaningfulInteraction, null);
+});
+
+test("uses sent outbound records when their thread event is absent", () => {
+  const lead = base({
+    conversationLog: [],
+    outboundMessages: [{
+      id: "om-1", leadId: "lead-1", userId: "alex", messageType: "FOLLOW_UP",
+      messageText: "Following up on our discussion", status: "SENT",
+      generatedAt: "2026-10-01T09:00:00Z", sentAt: "2026-10-01T10:00:00Z",
+      source: "test",
+    }],
+  });
+  const memory = buildHarryMemory(lead, new Date("2026-11-30T10:00:00Z"));
+  assert.equal(memory.firstContactAt, "2026-10-01T10:00:00.000Z");
+  assert.equal(memory.lastOutboundAt, "2026-10-01T10:00:00.000Z");
+  assert.equal(memory.outboundCount, 1);
+  assert.equal(memory.temporalStatus, "LONG_DORMANT");
+});
+
+test("does not double-count outbound record and linked conversation event", () => {
+  const lead = base({
+    conversationLog: [{
+      id: "outbound-om-1", outboundId: "om-1", ts: "2026-10-01T10:00:00Z",
+      type: "dm", direction: "outbound", label: "Sent", text: "Hello", by: "Alex",
+    }],
+    outboundMessages: [{
+      id: "om-1", leadId: "lead-1", userId: "alex", messageType: "FOLLOW_UP",
+      messageText: "Hello", status: "SENT", generatedAt: "2026-10-01T09:00:00Z",
+      sentAt: "2026-10-01T10:00:00Z", source: "test",
+    }],
+  });
+  assert.equal(buildHarryMemory(lead).outboundCount, 1);
+});
+
+test("founder can record a commitment as fulfilled without changing the original conversation", () => {
+  const lead = base({
+    harryMemory: {
+      version: 1,
+      notes: [{
+        id: "commit-1", content: "Send the revised proposal", category: "COMMITMENT",
+        evidence: "VERIFIED_FACT", source: "Founder-entered CRM memory note",
+        status: "FULFILLED", createdAt: "2026-11-01T10:00:00Z", createdBy: "Founder",
+      }],
+      updatedAt: "2026-11-02T10:00:00Z",
+    },
+  });
+  const memory = buildHarryMemory(lead);
+  assert.equal(memory.notes[0].status, "FULFILLED");
+  assert.equal(memory.rollingSummary.some(line => line.includes("Founder-tracked open commitments")), false);
 });
