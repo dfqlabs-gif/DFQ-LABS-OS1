@@ -17,3 +17,5 @@ test("invalid persisted cooldown timestamps fail closed", () => {
   assert.equal(isWhatsAppDispatchAllowed("not-a-date", Date.now()), false);
   assert.equal(getWhatsAppDispatchWaitMs(null, Date.now()), 0);
 });
+
+test("crash-safe dispatch lease exceeds the required inter-message interval",()=>{assert.equal(WHATSAPP_DISPATCH_LEASE_SECONDS>=WHATSAPP_MIN_INTERVAL_SECONDS+30,true);assert.equal(WHATSAPP_LEASE_HEARTBEAT_MS,30000);});
