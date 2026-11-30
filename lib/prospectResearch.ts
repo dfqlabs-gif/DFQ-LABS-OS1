@@ -33,6 +33,18 @@ function isHttp(value: string): boolean {
   try { const u = new URL(value); return u.protocol === "https:" || u.protocol === "http:"; } catch { return false; }
 }
 
+function normalizeSocialProfileUrl(value: string, social: "instagram" | "linkedin" | "facebook"): string | null {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^www\\./, "");
+    const path = url.pathname.replace(/\\/+$/, "");
+    if (social === "instagram" && host === "instagram.com" && /^\\/[A-Za-z0-9._]+$/.test(path)) return "https://www.instagram.com" + path + "/";
+    if (social === "linkedin" && host === "linkedin.com" && /^\\/company\\/[A-Za-z0-9._%-]+$/i.test(path)) return "https://www.linkedin.com" + path + "/";
+    if (social === "facebook" && host === "facebook.com" && /^\\/[A-Za-z0-9.%-]+$/.test(path)) return "https://www.facebook.com" + path + "/";
+    return null;
+  } catch { return null; }
+}
+
 function isSafePublicHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.includes(":")) return false;
@@ -113,11 +125,9 @@ export async function researchProspectCompany(input: {
     const social = SOCIAL_HOSTS[host];
     const score=scoreResult(companyName,item,location);
     if(score<Math.max(6,companyTokens.length*2))continue;
-    const pathname=new URL(item.url).pathname;
-    if(social==="instagram"&&!/^\/(?!p\/|reel\/|reels\/|stories\/|explore\/)[A-Za-z0-9._]+\/?$/.test(pathname))continue;
-    if(social==="linkedin"&&!/^\/company\/[A-Za-z0-9._%-]+\/?$/i.test(pathname))continue;
-    if(social==="facebook"&&!/^\/(?!watch\/|reel\/|photo\.php)[A-Za-z0-9.%-]+\/?$/.test(pathname))continue;
-    if(social&&!links[social])links[social]=item.url;
+    const normalizedSocial = social ? normalizeSocialProfileUrl(item.url, social) : null;
+    if (social && !normalizedSocial) continue;
+    if (social && !links[social]) links[social] = normalizedSocial!;
     else if(!social&&host&&!/google\.|bing\.|yahoo\.|youtube\.com|wikipedia\.org|medium\.com|rocketreach\.co|nigeriapropertycentre|propertypro\.ng/i.test(host)&&!links.website)links.website=item.url;
   }
   const sources = selected.slice(0, 8).map(item => ({
@@ -144,6 +154,12 @@ export async function researchProspectCompany(input: {
   const mediumConfidence=(companyOnOfficialPage&&strongEvidenceCount>=1)||(socialIdentitySupported&&strongEvidenceCount>=2);
   const confidence=conflictingLocationEvidence?"low":highConfidence?"high":mediumConfidence?"medium":"low";
   const status=conflictingLocationEvidence?"conflicting":highConfidence?"verified":mediumConfidence?"probable":"insufficient";
+  if (status === "conflicting") {
+    links.website = "";
+    links.instagram = "";
+    links.linkedin = "";
+    links.facebook = "";
+  }
   const summary = [sources.slice(0, 5).map(source => source.title + ": " + source.excerpt).join("\n"), pageEvidence].filter(Boolean).join("\n\n").slice(0, 10000);
   return {
     companyName, status, confidence, summary, pageEvidence,
