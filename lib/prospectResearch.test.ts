@@ -22,7 +22,7 @@ test("company-name research finds public site and social profiles without a CRM 
   });
   assert.equal(profile.status, "verified");
   assert.equal(profile.website, "https://examplegardens.ng/projects");
-  assert.match(profile.instagram || "", /instagram\.com/);
+  assert.equal(profile.instagram, "https://www.instagram.com/examplegardens/");
   assert.ok(profile.sources.length >= 2);
   assert.match(profile.pageEvidence, /construction progress updates/);
 });
@@ -74,4 +74,5 @@ test("strong company match with an explicitly contradictory city is marked confl
  });
  assert.equal(profile.status,"conflicting");
  assert.equal(profile.website,null);
+ assert.equal(profile.instagram,null);
 });
