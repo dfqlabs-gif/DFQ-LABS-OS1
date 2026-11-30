@@ -17,7 +17,7 @@ import { commitOutboundSent } from "./lib/execution";
 import { markWhatsAppOpened, newOutboundMessage } from "./lib/outbound";
 import type { MessageType } from "./lib/messageTypes";
 import { conversationEventId, removeConversationEvent, restoreConversationEvent, type ConversationEvent, type RemovedConversationEvent } from "./lib/conversationEvents";
-import { createAgentRouter, initializeAgentTables, evaluateAgentInstructions } from "./lib/agents";
+import { createAgentRouter, initializeAgentTables, evaluateAgentInstructions, parseAgentPromptVersionCommand } from "./lib/agents";
 import { containsExplicitOptOut } from "./lib/agentSafety";
 import { createWhatsAppBridge, type WhatsAppInbound } from "./lib/whatsappBridge";
 import { getWhatsAppNumber, normalizePhone } from "./lib/phone";
@@ -1156,9 +1156,11 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       managerTelegramReply(chatId, text, markup);
     const intent = parseManagerIntent(message);
     const optimizeMatch = message.match(/^optimi[sz]e agent (writer|closer|linkedin_writer|scout|inbox_sync)$/i);
-    const evaluateMatch = message.match(/^evaluate agent (writer|closer|linkedin_writer|scout|inbox_sync) version (\\d+)$/i);
-    const activateMatch = message.match(/^activate agent (writer|closer|linkedin_writer|scout|inbox_sync) version (\\d+)$/i);
-    const rollbackMatch = message.match(/^rollback agent (writer|closer|linkedin_writer|scout|inbox_sync) to version (\\d+)$/i);
+    const versionCommand = parseAgentPromptVersionCommand(message);
+    const commandMatch = versionCommand ? [message, versionCommand.agent, String(versionCommand.version)] as RegExpMatchArray : null;
+    const evaluateMatch = versionCommand?.action === "evaluate" ? commandMatch : null;
+    const activateMatch = versionCommand?.action === "activate" ? commandMatch : null;
+    const rollbackMatch = versionCommand?.action === "rollback" ? commandMatch : null;
     if (/^agent status$/i.test(message)) {
       const [registry,logs] = await Promise.all([db.query("SELECT agent_name,active_version FROM agent_prompt_registry ORDER BY agent_name"),db.query("SELECT DISTINCT ON(agent_name) agent_name,status,summary FROM agent_logs ORDER BY agent_name,created_at DESC")]);
       const latest = new Map(logs.rows.map((x:any)=>[x.agent_name,x]));
