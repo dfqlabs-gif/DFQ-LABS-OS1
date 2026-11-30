@@ -2293,7 +2293,7 @@ app.post("/api/agents/generate", async (req, res) => {
         const explicitRequest = inboundThread.find((text: string) => !/\b(?:do not|don\x27t|not interested|never|stop|no thanks|no longer)\b/i.test(text) && /\b(?:please|kindly|yes|sure|send|share|forward|prepare|do)\b.{0,100}\b(?:audit|breakdown|review|proposal|report)\b|\b(?:audit|breakdown|review|proposal|report)\b.{0,100}\b(?:send|share|forward|prepare|please)\b/i.test(text)) || "";
         const priorOutboundText=[...(lead.outboundMessages||[]).map((x:any)=>String(x.messageText||"")),...(lead.conversationLog||[]).filter((x:any)=>x.direction==="outbound").map((x:any)=>String(x.text||""))].join(" ");
         const breakdownPreviouslyMentioned=/\bbreakdown\b/i.test(priorOutboundText);
-        const breakdownDelivered=lead.status==="Audit Delivered"||/\b(?:i(?: have|\x27ve)? sent|here(?: is|\x27s)|attached (?:is|the)|sharing (?:the|that))\b.{0,60}\b(?:breakdown|audit)\b/i.test(priorOutboundText);
+        const breakdownDelivered=lead.status==="Audit Delivered"||/\b(?:(?:i|we)(?: have|\x27ve)? (?:sent|shared|forwarded)|here(?: is|\x27s)|attached (?:is|the)|sharing (?:the|that))\b.{0,60}\b(?:breakdown|audit)\b/i.test(priorOutboundText);
         const breakdownOfferAllowed=actionType==="follow_up"&&breakdownPreviouslyMentioned&&!breakdownDelivered;
         const policy = validateOutboundPolicy(draft, { messageType: effectiveMessageType, actionType, explicitProspectRequest: !!explicitRequest, prospectRequestEvidence: explicitRequest, breakdownOfferAllowed });
         if (!policy.allowed) { skipped.push((lead.company || lead.name || leadId) + ": outbound policy blocked the draft — " + policy.reason); continue; }
