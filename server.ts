@@ -799,7 +799,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
               }
               // Do not invent public-company observations when search is weak.
               // Continue only from the prospect's own recorded words and prior exchange.
-              evidence += "\\n\\nCRM-ONLY RELATIONSHIP CONTEXT (public company identity not verified):\\n" +
+              evidence = "CRM-ONLY RELATIONSHIP CONTEXT (public company identity not verified):\\n" +
                 "Prospect's recorded inbound messages:\\n" + inboundEvidence.slice(0, 3500) +
                 "\\nUse only this conversation history. Do not claim to have reviewed their current page, researched their company, prepared a breakdown, or observed a company-specific content gap. Acknowledge the actual exchange and offer one useful, general real-estate buyer-psychology insight that follows naturally from what they said.";
               (results as any)[index] = { staged: [], skipped: [], crmOnlyFallback: true };
