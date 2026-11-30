@@ -21,6 +21,20 @@ export function evaluateAgentInstructions(agentName:string,instructions:string):
  return {passed:missing.length===0&&blocked.length===0,missing,blocked};
 }
 
+export type AgentPromptVersionCommand = { action: "evaluate" | "activate" | "rollback"; agent: "writer" | "closer" | "linkedin_writer" | "scout" | "inbox_sync"; version: number };
+
+export function parseAgentPromptVersionCommand(value: string): AgentPromptVersionCommand | null {
+  const message = String(value || "").trim();
+  const agent = "(writer|closer|linkedin_writer|scout|inbox_sync)";
+  const evaluate = new RegExp("^evaluate agent " + agent + " version (\\\\d+)$", "i").exec(message);
+  if (evaluate) return { action: "evaluate", agent: evaluate[1].toLowerCase() as AgentPromptVersionCommand["agent"], version: Number(evaluate[2]) };
+  const activate = new RegExp("^activate agent " + agent + " version (\\\\d+)$", "i").exec(message);
+  if (activate) return { action: "activate", agent: activate[1].toLowerCase() as AgentPromptVersionCommand["agent"], version: Number(activate[2]) };
+  const rollback = new RegExp("^rollback agent " + agent + " to version (\\\\d+)$", "i").exec(message);
+  if (rollback) return { action: "rollback", agent: rollback[1].toLowerCase() as AgentPromptVersionCommand["agent"], version: Number(rollback[2]) };
+  return null;
+}
+
 export async function initializeAgentTables(db: Pool): Promise<void> {
   await db.query(`
     CREATE TABLE IF NOT EXISTS agent_config (
