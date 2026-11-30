@@ -2945,6 +2945,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
   const actor = getAuthUserFromReq(req);
   if (!actor || actor.role !== "FOUNDER") return res.status(actor ? 403 : 401).json({ error: "Founder access required" });
   const topic = typeof req.body?.topic === "string" ? req.body.topic.trim().slice(0,300) : "";
+  const contentType = req.body?.contentType === "article" ? "article" : "feed_post";
   if (!topic) return res.status(400).json({ error: "Enter an article topic or strategic question." });
   try {
     const priorWriterLog = await db.query("SELECT status FROM agent_logs WHERE agent_name='writer' ORDER BY created_at DESC LIMIT 1");
@@ -2964,29 +2965,29 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
       "6. End with a decisive insight, not a question, sales CTA, audit offer, DM invitation or engagement bait.\n" +
       "7. Make the headline, thesis, business implication and practical takeaway unmistakable.\n" +
       "ANTI-REPETITION MEMORY — do not reuse prior theses, framing, examples, opening devices or conclusions: " + JSON.stringify(editorialHistory) + "\n" +
-      "Return only a LinkedIn feed post of 150–250 words and no more than 2,700 characters. Use readable paragraph spacing. No invented citations or numerical claims.\\n" +
+      (contentType === "article" ? "Return only a long-form LinkedIn article of 600–900 words, with a strong headline, structured subheadings, detailed analysis and actionable recommendations. This is a manual-publishing article, not a feed post. No invented citations or numerical claims." : "Return only a LinkedIn feed post of 150–250 words and no more than 2,700 characters. Use readable paragraph spacing. No invented citations or numerical claims.")\\n" +
       "ACTIVE LINKEDIN WRITER CONFIGURATION: " + await getActiveAgentInstructions("linkedin_writer");
     const article = (await callGemini(SYSTEM_PROMPT, prompt, GEMINI_MODEL, 3500, 0.7)).trim();
-    const articleMetrics = validateGeneratedLinkedInDraft(article);
+    const articleMetrics = contentType === "article" ? validateGeneratedLinkedInArticle(article) : validateGeneratedLinkedInDraft(article);
     const dateKey = new Date().toISOString().slice(0,10);
     const slug = topic.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60) || "thought-leadership";
-    const idempotencyKey = `linkedin-feed-v3:${dateKey}:${slug}`;
+    const idempotencyKey = `linkedin-${contentType}-v4:${dateKey}:${slug}`;
     const saved = await db.query(`
       INSERT INTO agent_queue (id, agent_name, action_type, draft_content, metadata, reasoning, idempotency_key)
       VALUES ($1,'writer','linkedin_article',$2,$3::jsonb,$4,$5)
       ON CONFLICT (idempotency_key) DO NOTHING
       RETURNING *
     `, [
-      randomUUID(), article, JSON.stringify({ platform: "LinkedIn", contentType: "feed_post", generationVersion: "DFQLABS_LINKEDIN_FEED_V3", generatedAt: new Date().toISOString(), topic, thesis: article.split(/[.!?]/)[0].slice(0, 320), generatedDate: dateKey, wordCount: article.split(/\s+/).length, characterCount: Array.from(article).length, editorialFramework: "DFQLABS_RESEARCH_EDITOR_V3" }),
-      "Thought-leadership draft built around a single buyer-psychology argument. Review all factual claims before publishing.",
+      randomUUID(), article, JSON.stringify({ platform: "LinkedIn", contentType: "feed_post", contentType, generationVersion: contentType === "article" ? "DFQLABS_LINKEDIN_ARTICLE_V4" : "DFQLABS_LINKEDIN_FEED_V4", generatedAt: new Date().toISOString(), topic, thesis: article.split(/[.!?]/)[0].slice(0, 320), generatedDate: dateKey, wordCount: article.split(/\s+/).length, characterCount: Array.from(article).length, editorialFramework: "DFQLABS_RESEARCH_EDITOR_V3" }),
+      contentType === "article" ? "Long-form LinkedIn article prepared for manual publishing only; it cannot be sent through the feed-post API." : "Thought-leadership feed post built around a single buyer-psychology argument. Review all factual claims before publishing.",
       idempotencyKey,
     ]);
     if (!saved.rowCount) {
       const existing = await db.query("SELECT * FROM agent_queue WHERE idempotency_key=$1", [idempotencyKey]);
       return res.status(409).json({ error: "A LinkedIn feed post for this topic has already been generated today.", item: existing.rows[0] || null });
     }
-    await db.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,$2,'linkedin_feed_post_generated',$3,$4::jsonb)", [randomUUID(), actor.userId, saved.rows[0].id, JSON.stringify({ topic })]);
-    await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer','success',$2,1,0,$3::jsonb)", [randomUUID(), "Generated a LinkedIn feed post draft for founder review.", JSON.stringify({ topic })]);
+    await db.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,$2,(contentType === "article" ? 'linkedin_long_form_article_generated' : 'linkedin_feed_post_generated'),$3,$4::jsonb)", [randomUUID(), actor.userId, saved.rows[0].id, JSON.stringify({ topic })]);
+    await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer','success',$2,1,0,$3::jsonb)", [randomUUID(), contentType === "article" ? "Generated a long-form LinkedIn article draft for manual publishing." : "Generated a LinkedIn feed post draft for founder review.", JSON.stringify({ topic })]);
     res.json({ ok: true, item: saved.rows[0] });
   } catch (error: any) {
     console.error("LinkedIn article generation failed:", String(error?.message || error).slice(0,250));
