@@ -2655,6 +2655,7 @@ async function dispatchApprovedQueue(): Promise<void> {
     if (client) await client.query("ROLLBACK").catch(() => {});
     if (claimedItem?.id) {
       const safeError = String(error?.message || "WhatsApp send failed; delivery outcome may be uncertain.").slice(0, 500);
+      await db.query("UPDATE whatsapp_dispatch_state SET next_allowed_at=GREATEST(next_allowed_at,NOW()+($1::int * INTERVAL '1 second')),last_result='uncertain',updated_at=NOW() WHERE id=1 AND last_queue_item_id=$2 AND last_result='attempting'", [WHATSAPP_MIN_INTERVAL_SECONDS, claimedItem.id]).catch(() => {});
       await db.query("UPDATE agent_queue SET status=CASE WHEN external_message_id IS NOT NULL THEN 'sending' ELSE 'failed' END, error_log=$1, updated_at=NOW() WHERE id=$2 AND status='sending'", [safeError + " Verify the WhatsApp chat manually before any retry. If an external message ID exists, reconcile the CRM record; do not resend.", claimedItem.id]).catch(() => {});
       const failedQueue = await db.query("SELECT external_message_id FROM agent_queue WHERE id=$1", [claimedItem.id]).catch(() => ({ rows: [] as any[] }));
       const prior = await db.query("SELECT status, consecutive_failures FROM agent_logs WHERE agent_name='dispatcher' ORDER BY created_at DESC LIMIT 1").catch(() => ({ rows: [] as any[] }));
@@ -2925,7 +2926,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
   const topic = typeof req.body?.topic === "string" ? req.body.topic.trim().slice(0,300) : "";
   if (!topic) return res.status(400).json({ error: "Enter an article topic or strategic question." });
   try {
-    // Pre-cutover pending review cards are archived once by initializeAgentTables.
+    const priorWriterLog = await db.query("SELECT status FROM agent_logs WHERE agent_name='writer' ORDER BY created_at DESC LIMIT 1");
     if (priorWriterLog.rows[0]?.status === "halted_circuit_breaker") return res.status(423).json({ error: "Writer circuit breaker is active. A founder must reset it first." });
     const configResult = await db.query("SELECT brand_voice, buyer_psychology_pillars FROM agent_config WHERE id=1");
     const config = configResult.rows[0] || {};
@@ -2948,7 +2949,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
     const articleMetrics = validateGeneratedLinkedInDraft(article);
     const dateKey = new Date().toISOString().slice(0,10);
     const slug = topic.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60) || "thought-leadership";
-    const idempotencyKey = `linkedin-article:${dateKey}:${slug}`;
+    const idempotencyKey = `linkedin-feed-v3:${dateKey}:${slug}`;
     const saved = await db.query(`
       INSERT INTO agent_queue (id, agent_name, action_type, draft_content, metadata, reasoning, idempotency_key)
       VALUES ($1,'writer','linkedin_article',$2,$3::jsonb,$4,$5)
@@ -2957,9 +2958,12 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
     `, [
       randomUUID(), article, JSON.stringify({ platform: "LinkedIn", contentType: "feed_post", generationVersion: "DFQLABS_LINKEDIN_FEED_V3", generatedAt: new Date().toISOString(), topic, thesis: article.split(/[.!?]/)[0].slice(0, 320), generatedDate: dateKey, wordCount: article.split(/\s+/).length, characterCount: Array.from(article).length, editorialFramework: "DFQLABS_RESEARCH_EDITOR_V3" }),
       "Thought-leadership draft built around a single buyer-psychology argument. Review all factual claims before publishing.",
-      idempotencyKey + ":" + randomUUID(),
+      idempotencyKey,
     ]);
-    if (!saved.rowCount) throw new Error("LinkedIn draft was not saved; no existing draft was overwritten.");
+    if (!saved.rowCount) {
+      const existing = await db.query("SELECT * FROM agent_queue WHERE idempotency_key=$1", [idempotencyKey]);
+      return res.status(409).json({ error: "A LinkedIn feed post for this topic has already been generated today.", item: existing.rows[0] || null });
+    }
     await db.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,$2,'linkedin_feed_post_generated',$3,$4::jsonb)", [randomUUID(), actor.userId, saved.rows[0].id, JSON.stringify({ topic })]);
     await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer','success',$2,1,0,$3::jsonb)", [randomUUID(), "Generated a LinkedIn feed post draft for founder review.", JSON.stringify({ topic })]);
     res.json({ ok: true, item: saved.rows[0] });
