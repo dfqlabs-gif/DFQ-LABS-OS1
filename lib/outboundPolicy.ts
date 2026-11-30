@@ -30,7 +30,7 @@ export function validateOutboundPolicy(message: string, context: OutboundPolicyC
   if (exception && !isValue) {
     // A real request permits acknowledging the commitment, not falsely claiming a deliverable is ready or sent.
     const safeCommitment = /\b(?:i(?:'ll| will) (?:put|prepare|compile|work on) (?:that|the) (?:breakdown|audit)|i can send (?:that|the) (?:breakdown|audit)|happy to send (?:that|the) (?:breakdown|audit))\b/i.test(value);
-    const falseReadiness = /\b(?:ready|prepared already|completed|finished|here is|attached|the link|shortly|within \d+|in \d+ minutes?|today|tomorrow)\\b/i.test(value);
+    const falseReadiness = /\b(?:ready|prepared already|completed|finished|here is|attached|the link|shortly|within \d+|in \d+ minutes?|today|tomorrow)\b/i.test(value);
     const allowedCommitmentOnly = violations.every(v => v === "audit/review offer" || v === "breakdown offer");
     if (allowedCommitmentOnly && safeCommitment && !falseReadiness) return { allowed: true, violations: [], reason: "Explicit prospect-requested commitment acknowledged without false readiness or timing claims." };
   }
