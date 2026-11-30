@@ -81,15 +81,16 @@ Founders can review lead-level DNC records and unmatched phone suppressions. Rem
 
 ## Agent governance and controlled optimisation
 
-Harry can inspect agent versions and recent run outcomes, draft replacement instructions, and run deterministic structural/safety checks. Prompts are versioned in `agent_prompt_registry` and `agent_prompt_versions`. Harry can propose and evaluate a version, but activation requires an explicit founder command. Previous versions remain available for rollback. Immutable execution controls (founder approval, do-not-contact, WhatsApp global rate limiting and LinkedIn publishing validation) remain in code and cannot be weakened by prompt changes.
+Harry can inspect agent versions and recent run outcomes, draft replacement instructions, run structural/safety checks, and execute model-generated sandbox fixtures with deterministic output validation before a prompt can be activated. Prompts are versioned in `agent_prompt_registry` and `agent_prompt_versions`. Harry can propose and evaluate a version, but activation requires an explicit founder command. Previous versions remain available for rollback. Immutable execution controls (founder approval, do-not-contact, WhatsApp global rate limiting and LinkedIn publishing validation) remain in code and cannot be weakened by prompt changes.
 
 Telegram commands:
 - `agent status`
 - `optimize agent writer` (also closer, linkedin_writer, scout, inbox_sync)
 - `evaluate agent writer version N`
 - `activate agent writer version N`
+- `rollback agent writer to version N`
 
-Evaluation is a structural safety gate, not proof of real-world performance. Monitor new versions in staging.
+Evaluation combines a structural safety gate with an isolated model-generated fixture for the agent's role. It is still a controlled sample, not proof of real-world performance. Monitor new versions in staging. Dispatcher execution rules are code-locked and cannot be prompt-optimised.
 
 ## Circuit breakers and audit
 
