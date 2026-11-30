@@ -33,6 +33,7 @@ import { parseManagerIntent } from "./lib/managerIntent";
 import { qualifyProspectPageResearch, validateValueDmDraft } from "./lib/valueDmQuality";
 import { researchProspectCompany } from "./lib/prospectResearch";
 import { validateOutboundPolicy } from "./lib/outboundPolicy";
+import { WHATSAPP_MIN_INTERVAL_SECONDS } from "./lib/whatsappRateLimit";
 import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthorizationUrl, publishLinkedInArticle, validateGeneratedLinkedInDraft } from "./lib/linkedin";
 
 dotenv.config();
@@ -2516,7 +2517,7 @@ async function dispatchApprovedQueue(): Promise<void> {
     const lock = await client.query("SELECT pg_try_advisory_lock(hashtext($1)) AS locked", ["dfqlabs-os1-approved-dispatcher"]);
     locked = Boolean(lock.rows[0]?.locked);
     if (!locked) return;
-    const dispatchWindow = await client.query("SELECT next_allowed_at, EXTRACT(EPOCH FROM (next_allowed_at - NOW()))::int AS wait_seconds FROM whatsapp_dispatch_state WHERE id=1");
+    const dispatchWindow = await client.query("SELECT next_allowed_at, CEIL(EXTRACT(EPOCH FROM (next_allowed_at - NOW())))::int AS wait_seconds FROM whatsapp_dispatch_state WHERE id=1");
     if (Number(dispatchWindow.rows[0]?.wait_seconds || 0) > 0) return;
     await client.query("BEGIN");
     const selected = await client.query(`
@@ -2612,12 +2613,12 @@ async function dispatchApprovedQueue(): Promise<void> {
     // Keep the lead row locked through the final DNC check and WhatsApp handoff.
     // If delivery becomes uncertain, the queue is failed for manual verification and is never auto-retried.
     await client.query("UPDATE agent_queue SET metadata=metadata || $1::jsonb WHERE id=$2 AND status='sending'", [JSON.stringify({ outboundId: outbound.id, leadId: lead.id }), claimedItem.id]);
-    await client.query("UPDATE whatsapp_dispatch_state SET last_attempt_at=NOW(), next_allowed_at=NOW()+INTERVAL '180 seconds', last_queue_item_id=$1, last_result='attempting', updated_at=NOW() WHERE id=1", [claimedItem.id]);
+    await client.query("UPDATE whatsapp_dispatch_state SET last_attempt_at=NOW(), next_allowed_at=NOW()+($2::int * INTERVAL '1 second'), last_queue_item_id=$1, last_result='attempting', updated_at=NOW() WHERE id=1", [claimedItem.id, WHATSAPP_MIN_INTERVAL_SECONDS]);
     await client.query("COMMIT");
     const delivery = await whatsappBridge.sendText(phone.international, claimedItem.draft_content);
     if (!delivery.messageId) throw new Error("WhatsApp returned no message ID; delivery outcome is uncertain. Verify manually before retrying.");
     const sentAt = new Date().toISOString();
-    await db.query("UPDATE whatsapp_dispatch_state SET last_sent_at=$1::timestamptz, next_allowed_at=$1::timestamptz+INTERVAL '180 seconds', last_result='sent', updated_at=NOW() WHERE id=1", [sentAt]);
+    await db.query("UPDATE whatsapp_dispatch_state SET last_sent_at=$1::timestamptz, next_allowed_at=$1::timestamptz+($2::int * INTERVAL '1 second'), last_result='sent', updated_at=NOW() WHERE id=1", [sentAt, WHATSAPP_MIN_INTERVAL_SECONDS]);
     // Persist the external WhatsApp receipt independently before CRM reconciliation.
     await db.query("UPDATE agent_queue SET external_message_id=$1, sent_at=$2::timestamptz, metadata=metadata || $3::jsonb, updated_at=NOW() WHERE id=$4 AND status='sending'", [
       delivery.messageId, sentAt, JSON.stringify({ deliveryConfirmed: true }), claimedItem.id
