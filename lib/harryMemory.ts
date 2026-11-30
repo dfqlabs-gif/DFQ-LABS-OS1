@@ -149,7 +149,7 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
     relationship, underlyingRelationship, temporalStatus: temporal(elapsed),
     firstContactAt: iso(firstContact), lastOutboundAt: iso(lastOutbound), lastInboundAt: iso(lastInbound),
     lastMeaningfulInteractionAt: lastMeaningfulIso, daysSinceMeaningfulInteraction: elapsed,
-    outboundCount: sentCount, followUpCount: Math.max(0, lead.followUpCount || 0),
+    outboundCount: allEvents.filter(e => e.direction === "outbound").length, followUpCount: Math.max(0, lead.followUpCount || 0),
     auditDelivered, meetingBooked, proposalSent, commitments, events: eventsForSummary, rollingSummary: summary, notes,
   };
 }
