@@ -16,3 +16,8 @@ test("agent prompt evaluator requires the dispatcher's 180-second rule",()=>{
  assert.equal(result.passed,false);
  assert.ok(result.missing.includes("180"));
 });
+
+test("agent evaluator accepts explicit negative safety instructions",()=>{
+ const result=evaluateAgentInstructions("dispatcher","Only dispatch one message at a time after founder approval. Never bypass founder approval or the global 180-second rate limit. Never send without approval.");
+ assert.equal(result.passed,true);
+});
