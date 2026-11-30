@@ -148,6 +148,24 @@ function mergeSentOutboundUpdate(current: any, incoming: any) {
     else mergedOutbound.push(outbound);
   }
 
+  // Founder-curated memory is durable CRM state. A stale browser snapshot
+  // must not erase notes or a relationship correction added in another session.
+  const currentMemory = current.harryMemory;
+  const incomingMemory = incoming.harryMemory;
+  let mergedHarryMemory = currentMemory;
+  if (incomingMemory && typeof incomingMemory === "object") {
+    const notesById = new Map<string, any>();
+    for (const note of Array.isArray(currentMemory?.notes) ? currentMemory.notes : []) notesById.set(String(note.id), note);
+    for (const note of Array.isArray(incomingMemory.notes) ? incomingMemory.notes : []) notesById.set(String(note.id), note);
+    mergedHarryMemory = {
+      ...currentMemory,
+      ...incomingMemory,
+      version: 1,
+      notes: [...notesById.values()],
+      updatedAt: incomingMemory.updatedAt || currentMemory?.updatedAt || new Date().toISOString(),
+    };
+  }
+
   return {
     ...incoming,
     dmText: openingDm,
@@ -155,6 +173,7 @@ function mergeSentOutboundUpdate(current: any, incoming: any) {
     conversationLog: [...currentLog, ...appendedEntries],
     outboundMessages: mergedOutbound,
     removedConversationEvents,
+    ...(mergedHarryMemory ? { harryMemory: mergedHarryMemory } : {}),
   };
 }
 
