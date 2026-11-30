@@ -190,6 +190,11 @@ export async function initializeAgentTables(db: Pool): Promise<void> {
   await db.query(`CREATE TABLE IF NOT EXISTS agent_prompt_registry(agent_name TEXT PRIMARY KEY,active_version INTEGER NOT NULL DEFAULT 1,instructions TEXT NOT NULL,updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await db.query(`CREATE TABLE IF NOT EXISTS agent_prompt_versions(agent_name TEXT NOT NULL,version INTEGER NOT NULL,instructions TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',evaluation JSONB NOT NULL DEFAULT '{}'::jsonb,created_by TEXT NOT NULL DEFAULT 'harry',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),activated_at TIMESTAMPTZ NULL,PRIMARY KEY(agent_name,version))`);
   for(const item of DEFAULT_AGENT_PROMPTS){await db.query("INSERT INTO agent_prompt_registry(agent_name,active_version,instructions) VALUES($1,1,$2) ON CONFLICT(agent_name) DO NOTHING",[item.name,item.instructions]);await db.query("INSERT INTO agent_prompt_versions(agent_name,version,instructions,status,created_by,activated_at) VALUES($1,1,$2,'active','system',NOW()) ON CONFLICT(agent_name,version) DO NOTHING",[item.name,item.instructions]);}
+  await db.query("CREATE TABLE IF NOT EXISTS agent_system_migrations(migration_key TEXT PRIMARY KEY,applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  const queueCutover=await db.query("INSERT INTO agent_system_migrations(migration_key) VALUES('2026-11-30-outbound-policy-v3-queue-cutover') ON CONFLICT DO NOTHING RETURNING migration_key");
+  if(queueCutover.rowCount){
+    await db.query("UPDATE agent_queue SET status='rejected',error_log='Archived at outbound policy v3 cutover. Review history retained; regenerate under current evidence, conversation and approval rules.',updated_at=NOW() WHERE status='pending_approval'");
+  }
 }
 
 export function createAgentRouter(db: Pool, resolveUser: AuthResolver): Router {
