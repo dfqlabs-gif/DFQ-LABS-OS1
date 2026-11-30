@@ -247,9 +247,12 @@ Internal notes: ${lead.notes || "none"}
 
 === CONVERSATION THREAD ===
 ${formatConversationLog(lead)}
-=== PREVIOUS OUTBOUND RECORDS ===
+=== PREVIOUS OUTBOUND RECORDS (latest 40; full ledger remains persisted) ===
 ${(lead.outboundMessages || []).length
-  ? lead.outboundMessages.map(message => `[${message.status}] ${message.sentAt || message.generatedAt} — ${message.messageType} via ${message.source}: ${message.messageText}`).join("\n")
+  ? [
+      (lead.outboundMessages.length > 40 ? `[${lead.outboundMessages.length - 40} older outbound record(s) omitted from this prompt; consult the rolling relationship summary and persisted ledger.]` : ""),
+      ...lead.outboundMessages.slice(-40).map(message => `[${message.status}] ${message.sentAt || message.generatedAt} — ${message.messageType} via ${message.source}: ${message.messageText}`)
+    ].filter(Boolean).join("\n")
   : "No persisted outbound records."}
 ${attachmentBlock ? "\n" + attachmentBlock + "\n" : ""}=== END CONTEXT ===`;
 }
