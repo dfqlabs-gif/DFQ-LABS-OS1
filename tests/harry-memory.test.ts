@@ -77,7 +77,7 @@ test("uses sent outbound records when their thread event is absent", () => {
   assert.equal(memory.firstContactAt, "2026-10-01T10:00:00.000Z");
   assert.equal(memory.lastOutboundAt, "2026-10-01T10:00:00.000Z");
   assert.equal(memory.outboundCount, 1);
-  assert.equal(memory.temporalStatus, "LONG_DORMANT");
+  assert.equal(memory.temporalStatus, "DORMANT");
 });
 
 test("does not double-count outbound record and linked conversation event", () => {
