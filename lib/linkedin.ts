@@ -141,6 +141,14 @@ export function validateGeneratedLinkedInDraft(commentary: string): { characterC
   return { characterCount, wordCount };
 }
 
+export function validateGeneratedLinkedInArticle(article: string): { characterCount: number; wordCount: number } {
+  const characterCount = Array.from(article).length;
+  const wordCount = article.trim().split(/\\s+/).filter(Boolean).length;
+  if (wordCount < 600 || wordCount > 900) throw new Error("Long-form LinkedIn article must contain 600–900 words; generated " + wordCount + ".");
+  if (characterCount > 15000) throw new Error("Long-form LinkedIn article exceeds the 15,000-character editorial limit.");
+  return { characterCount, wordCount };
+}
+
 export function validateApprovedLinkedInDraft(
   commentary: string,
   approvedHash: string,
@@ -169,11 +177,14 @@ export async function publishLinkedInArticle(db: Queryable, queueId: string): Pr
     [queueId],
   );
   if (!claim.rowCount) {
-    const existing = await db.query("SELECT status, external_message_id FROM agent_queue WHERE id=$1 AND action_type='linkedin_article'", [queueId]);
+    const existing = await db.query("SELECT status, external_message_id, metadata FROM agent_queue WHERE id=$1 AND action_type='linkedin_article'", [queueId]);
+    if (existing.rows[0]?.metadata?.contentType === "article") {
+      throw new Error("Long-form LinkedIn articles are manual-publishing drafts and cannot be sent through the feed-post publisher.");
+    }
     if (existing.rows[0]?.status === "sent" && existing.rows[0]?.external_message_id) {
       return { postId: String(existing.rows[0].external_message_id), memberName: "", alreadyPublished: true };
     }
-    throw new Error("This LinkedIn draft is not in an approved, publishable state. No post was sent.");
+    throw new Error("This LinkedIn draft is not in an approved, publishable feed-post state. No post was sent.");
   }
 
   try {
