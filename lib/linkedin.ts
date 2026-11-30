@@ -134,11 +134,11 @@ export function registerLinkedInRoutes(
 
 export function parseLinkedInCommand(message: string): { contentType: "feed_post" | "article"; topic: string } | null {
   const value = String(message || "").trim();
-  const slash = value.match(/^\\/linkedin(?:@\\w+)?(?:\\s+(.+))?$/i);
-  const natural = value.match(/\\blinkedin\\s+(article|post)\\b[:\\s-]*(.*)$/i);
+  const slash = value.match(/^\/linkedin(?:@\w+)?(?:\s+(.+))?$/i);
+  const natural = value.match(/\blinkedin\s+(article|post)\b[:\s-]*(.*)$/i);
   if (!slash && !natural) return null;
   const remainder = slash ? String(slash[1] || "").trim() : String(natural?.[2] || "").trim();
-  const explicit = slash ? remainder.match(/^(article|post)\\b[:\\s-]*(.*)$/i) : null;
+  const explicit = slash ? remainder.match(/^(article|post)\b[:\s-]*(.*)$/i) : null;
   const requestedType = slash ? explicit?.[1] : natural?.[1];
   const topic = slash ? (explicit ? explicit[2] : remainder) : String(natural?.[2] || "");
   return { contentType: requestedType?.toLowerCase() === "article" ? "article" : "feed_post", topic: topic.trim() };
