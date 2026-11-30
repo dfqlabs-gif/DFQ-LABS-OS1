@@ -85,7 +85,7 @@ Harry can inspect agent versions and recent run outcomes, draft replacement inst
 
 Telegram commands:
 - `agent status`
-- `optimize agent writer` (also closer, linkedin_writer, scout, inbox_sync, dispatcher)
+- `optimize agent writer` (also closer, linkedin_writer, scout, inbox_sync)
 - `evaluate agent writer version N`
 - `activate agent writer version N`
 
