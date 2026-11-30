@@ -921,7 +921,13 @@ app.post("/api/value-dm", async (req, res) => {
 
   // Generation must never be based on a browser snapshot.  Resolve the lead
   // immediately before context assembly so every surface sees the same CRM.
-  const lead = await getAuthoritativeLead(leadId);
+  let lead: Lead | null;
+  try {
+    lead = await getAuthoritativeLead(leadId);
+  } catch (error) {
+    console.error("POST /api/value-dm prospect memory retrieval failed:", error);
+    return res.status(503).json({ error: "Harry could not retrieve this prospect's authoritative CRM history. No draft was generated. Retry after the CRM connection is restored." });
+  }
   if (!lead) { res.status(404).json({ error: "Lead not found." }); return; }
 
   const type: string = messageType || "VALUE_DM";
