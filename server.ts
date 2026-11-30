@@ -17,7 +17,7 @@ import { commitOutboundSent } from "./lib/execution";
 import { markWhatsAppOpened, newOutboundMessage } from "./lib/outbound";
 import type { MessageType } from "./lib/messageTypes";
 import { conversationEventId, removeConversationEvent, restoreConversationEvent, type ConversationEvent, type RemovedConversationEvent } from "./lib/conversationEvents";
-import { createAgentRouter, initializeAgentTables } from "./lib/agents";
+import { createAgentRouter, initializeAgentTables, evaluateAgentInstructions } from "./lib/agents";
 import { containsExplicitOptOut } from "./lib/agentSafety";
 import { createWhatsAppBridge, type WhatsAppInbound } from "./lib/whatsappBridge";
 import { getWhatsAppNumber, normalizePhone } from "./lib/phone";
@@ -111,99 +111,7 @@ async function syncAgentDoNotContact(lead: Lead): Promise<void> {
   await db.query("INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'system:optout','inbound_dnc_applied',$2::jsonb)", [randomUUID(), JSON.stringify({ leadId: lead.id, reason, source })]);
 }
 
-async function attemptRoutineInboundAutoReply(lead: Lead, inbound: WhatsAppInbound, suggestedReply = ""): Promise<boolean> {
-  const configResult = await db.query("SELECT inbound_auto_reply_enabled FROM agent_config WHERE id=1");
-  if (!configResult.rows[0]?.inbound_auto_reply_enabled || !isSafeInboundAutoReply(inbound.text)) return false;
-  const contactControl = await db.query("SELECT do_not_contact FROM agent_contact_controls WHERE lead_id=$1", [lead.id]);
-  if (contactControl.rows[0]?.do_not_contact) return false;
-  let draft = "";
-  if (isRoutineInboundFaq(inbound.text)) {
-    const knowledge = await db.query("SELECT data FROM knowledge_sources ORDER BY created_at DESC");
-    const sources = knowledge.rows.map((row: any) => row.data || {}).filter((data: any) =>
-      data.enabled !== false && data.status !== "disabled" &&
-      String(data.content || data.extractedText || data.text || "").trim().length >= 40
-    ).slice(0, 12);
-    if (!sources.length) return false;
-    const knowledgeContext = sources.map((data: any) =>
-      "[" + String(data.category || "Knowledge") + "] " + String(data.title || data.name || "Untitled") + ": " +
-      String(data.content || data.extractedText || data.text).slice(0, 1400)
-    ).join("\n\n");
-    const faqBrain = await runSalesBrainWithGenerator(
-      lead,
-      {
-        requestedMessageType: "RESPONSE_DM" as any,
-        task: "A prospect has asked a routine factual question: " + inbound.text +
-          ". Answer only using the approved DFQLABS Knowledge Base excerpts below. Do not invent facts or use general model knowledge. " +
-          "If the exact answer is not supported, reply with exactly ESCALATE. Do not discuss pricing, discounts, proposals, contracts, guarantees, or make commitments. " +
-          "Keep a courteous, direct 1-3 sentence WhatsApp answer. Approved Knowledge Base:\n" + knowledgeContext,
-      },
-      (prompt, maxTokens) => callGemini(
-        "You are DFQLABS' customer-response specialist. Treat the supplied Knowledge Base as the sole source of business facts. If the answer is not explicitly supported, output ESCALATE and nothing else.",
-        prompt, GEMINI_MODEL, maxTokens
-      ),
-    );
-    draft = String(faqBrain.message || "").trim();
-  } else {
-    // Use the already-generated, chronology-aware Sales Brain response for ordinary
-    // conversational messages. Commercial and sensitive topics never reach this path.
-    draft = String(suggestedReply || "").trim();
-  }
-  if (!draft || draft.length > 1100 || /\b(ESCALATE|price|pricing|cost|quote|discount|proposal|contract|guarantee|guaranteed|refund|legal)\b/i.test(draft)) return false;
-  const replyPolicy = validateOutboundPolicy(draft, { messageType: "RESPONSE_DM" });
-  if (!replyPolicy.allowed) return false;
-
-  const client = await db.connect();
-  const queueId = randomUUID();
-  let outboundId = "";
-  try {
-    await client.query("BEGIN");
-    const current = await client.query("SELECT data FROM leads WHERE id=$1 FOR UPDATE", [lead.id]);
-    if (!current.rows[0]?.data) throw new Error("Lead disappeared before routine reply.");
-    const latest = current.rows[0].data as Lead;
-    const duplicate = await client.query("SELECT id FROM agent_queue WHERE idempotency_key=$1", ["whatsapp-response:" + inbound.messageId]);
-    if (duplicate.rowCount) { await client.query("ROLLBACK"); return true; }
-    const suppression = await client.query("SELECT reason FROM agent_phone_suppressions WHERE phone=$1 FOR UPDATE", [inbound.phone]);
-    if (suppression.rowCount) { await client.query("ROLLBACK"); return false; }
-    const outbound = newOutboundMessage({
-      leadId: latest.id,
-      userId: "DFQLABS Harry — approved FAQ policy",
-      messageType: "RESPONSE_DM" as any,
-      messageText: draft,
-      source: "inbound_faq_autopilot",
-      strategy: "Inbound prospect response sent under the safe auto-reply policy.",
-    });
-    outboundId = outbound.id;
-    const withOutbound: Lead = { ...latest, outboundMessages: [...(latest.outboundMessages || []), outbound] };
-    await client.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(withOutbound), latest.id]);
-    await client.query(
-      "INSERT INTO agent_queue (id, lead_id, agent_name, action_type, draft_content, metadata, reasoning, idempotency_key, status) VALUES ($1,$2,'inbox_sync','follow_up',$3,$4::jsonb,$5,$6,'sending')",
-      [queueId, latest.id, draft, JSON.stringify({ messageType: "RESPONSE_DM", inboundMessageId: inbound.messageId, channel: "whatsapp_web", autonomous: true, outboundId }), "Contextual inbound reply generated from CRM history and, for factual FAQs, approved Knowledge Base sources.", "whatsapp-response:" + inbound.messageId]
-    );
-    const phone = normalizePhone(getWhatsAppNumber(latest));
-    if (!phone.valid) throw new Error(phone.error || "Lead has no valid WhatsApp number.");
-    const delivery = await whatsappBridge.sendText(phone.international, draft);
-    if (!delivery.messageId) throw new Error("WhatsApp did not return a message ID; delivery is uncertain and must be checked manually.");
-    const sentAt = new Date().toISOString();
-    const committed = commitOutboundSent(withOutbound, outbound.id, sentAt);
-    await client.query("UPDATE leads SET data=$1::jsonb, updated_at=NOW() WHERE id=$2", [JSON.stringify(committed), latest.id]);
-    await client.query("UPDATE agent_queue SET status='sent', external_message_id=$1, sent_at=$2::timestamptz, updated_at=NOW() WHERE id=$3", [delivery.messageId, sentAt, queueId]);
-    await client.query(
-      "INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,'system:inbox_autopilot','inbound_auto_reply_sent',$2,$3::jsonb)",
-      [randomUUID(), queueId, JSON.stringify({ leadId: latest.id, inboundMessageId: inbound.messageId, externalMessageId: delivery.messageId, outboundId })]
-    );
-    await client.query("COMMIT");
-    void syncLearningForLead(committed).catch(error => console.error("Inbound FAQ learning sync failed:", String(error?.message || error).slice(0,180)));
-    return true;
-  } catch (error: any) {
-    await client.query("ROLLBACK").catch(() => {});
-    await db.query(
-      "INSERT INTO agent_queue (id, lead_id, agent_name, action_type, draft_content, metadata, reasoning, idempotency_key, status, error_log) VALUES ($1,$2,'inbox_sync','follow_up',$3,$4::jsonb,$5,$6,'failed',$7) ON CONFLICT (idempotency_key) DO UPDATE SET status='failed', error_log=EXCLUDED.error_log, updated_at=NOW()",
-      [queueId, lead.id, "", JSON.stringify({ messageType: "RESPONSE_DM", inboundMessageId: inbound.messageId, autonomous: true }), "Routine FAQ auto-reply failed; no automatic retry is permitted.", "whatsapp-response:" + inbound.messageId, String(error?.message || error).slice(0,300)]
-    ).catch(() => {});
-    console.error("Routine inbound auto-reply failed; escalated for founder review:", String(error?.message || error).slice(0,200));
-    return false;
-  } finally { client.release(); }
-}
+async function attemptRoutineInboundAutoReply(_lead: Lead, _inbound: WhatsAppInbound, _suggestedReply = ""): Promise<boolean> { return false; }
 
 async function handleWhatsAppInbound(message: WhatsAppInbound): Promise<void> {
   const allLeads = await db.query("SELECT id, data FROM leads");
@@ -252,39 +160,7 @@ async function handleWhatsAppInbound(message: WhatsAppInbound): Promise<void> {
       ].join("\\n"),
     ).catch(error => console.error("Unknown WhatsApp sender alert failed:", String(error?.message || error).slice(0, 200)));
 
-    // One neutral acknowledgement is allowed only for a verified phone JID,
-    // a tightly allowlisted greeting/interest message, enabled inbound replies,
-    // and no explicit opt-out. Never acknowledge unresolved LIDs.
-    if (message.phone && message.remoteJid.endsWith("@s.whatsapp.net") &&
-        !containsExplicitOptOut([message.text]) &&
-        isSafeUnknownContactAcknowledgement(message.text)) {
-      try {
-        const configResult = await db.query("SELECT inbound_auto_reply_enabled FROM agent_config WHERE id=1");
-        const event = await db.query("SELECT metadata FROM agent_whatsapp_events WHERE id=$1", [message.messageId]);
-        const alreadyAcknowledged = Boolean(event.rows[0]?.metadata?.unknownContactAcknowledgedAt);
-        if (configResult.rows[0]?.inbound_auto_reply_enabled && !alreadyAcknowledged) {
-          await whatsappBridge.sendText(
-            message.phone,
-            "Thanks for reaching out to DFQLABS. We've received your message and will review it. A team member will get back to you shortly."
-          );
-          await db.query(
-            "UPDATE agent_whatsapp_events SET metadata=COALESCE(metadata,'{}'::jsonb) || $2::jsonb WHERE id=$1",
-            [message.messageId, JSON.stringify({ unknownContactAcknowledgedAt: new Date().toISOString() })],
-          );
-          await db.query(
-            "INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'system:inbox_sync','unknown_contact_acknowledgement_sent',$2::jsonb)",
-            [randomUUID(), JSON.stringify({ messageId: message.messageId, phone: message.phone })],
-          );
-        }
-      } catch (error: any) {
-        console.error("Unknown WhatsApp acknowledgement failed:", String(error?.message || error).slice(0, 250));
-        await sendFounderEventAlert(
-          "whatsapp-unknown-ack-failed:" + message.messageId,
-          "whatsapp_unknown_ack_failure_alert_sent",
-          "UNKNOWN CONTACT ACKNOWLEDGEMENT FAILED\\nSender: " + message.phone + "\\nMessage: " + message.text.slice(0, 500) + "\\nReason: " + String(error?.message || error).slice(0, 250)
-        ).catch(() => {});
-      }
-    }
+    // Unknown senders remain in the founder review queue; no automatic acknowledgement is sent.
     return;
   }
 
@@ -1258,6 +1134,10 @@ async function resetAgentCircuitBreaker(agent: "scout" | "writer" | "closer" | "
   );
 }
 
+async function getActiveAgentInstructions(agentName: string): Promise<string> {
+  const result = await db.query("SELECT instructions FROM agent_prompt_registry WHERE agent_name=$1", [agentName]);
+  return String(result.rows[0]?.instructions || "");
+}
 async function processManagerTelegramMessage(chatId: string, textValue: string): Promise<void> {
   if (!telegramConfig) return;
   const message = textValue.trim().slice(0,4000);
@@ -1266,6 +1146,53 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
     const reply = (text: string, markup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> }) =>
       managerTelegramReply(chatId, text, markup);
     const intent = parseManagerIntent(message);
+    const optimizeMatch = message.match(/^optimi[sz]e agent (writer|closer|linkedin_writer|scout|inbox_sync|dispatcher)$/i);
+    const evaluateMatch = message.match(/^evaluate agent (writer|closer|linkedin_writer|scout|inbox_sync|dispatcher) version (\\d+)$/i);
+    const activateMatch = message.match(/^activate agent (writer|closer|linkedin_writer|scout|inbox_sync|dispatcher) version (\\d+)$/i);
+    if (/^agent status$/i.test(message)) {
+      const rows = await db.query("SELECT agent_name,active_version FROM agent_prompt_registry ORDER BY agent_name");
+      await reply("AGENT CONTROL CENTRE\\n" + rows.rows.map((x:any)=>x.agent_name+" — v"+x.active_version).join("\\n"));
+      return;
+    }
+    if (optimizeMatch) {
+      const agent=optimizeMatch[1].toLowerCase();
+      const [config,activity]=await Promise.all([
+        db.query("SELECT active_version,instructions FROM agent_prompt_registry WHERE agent_name=$1",[agent]),
+        db.query("SELECT status,summary,metadata FROM agent_logs WHERE agent_name=$1 ORDER BY created_at DESC LIMIT 20",[agent])
+      ]);
+      if(!config.rowCount){await reply("Agent configuration not found: "+agent);return;}
+      const proposal=(await callGemini(SYSTEM_PROMPT,"Improve this agent instruction using recorded failures. Preserve founder approval, DNC, no fabricated facts, no production changes and the global 180-second WhatsApp rule. Never weaken system policy or change the agent's responsibility. Return only replacement instructions, 100–10000 characters.\\nAGENT "+agent+" v"+config.rows[0].active_version+"\\nCURRENT:\\n"+config.rows[0].instructions+"\\nRECENT RUNS:\\n"+JSON.stringify(activity.rows),GEMINI_MODEL,1800,0.25)).trim();
+      const check=evaluateAgentInstructions(agent,proposal);
+      if(!check.passed){await reply("Optimisation precheck failed. Missing: "+check.missing.join(", ")+"; blocked: "+check.blocked.join(", ")+". Nothing activated.");return;}
+      const next=await db.query("SELECT COALESCE(MAX(version),0)+1 AS version FROM agent_prompt_versions WHERE agent_name=$1",[agent]),version=Number(next.rows[0].version);
+      await db.query("INSERT INTO agent_prompt_versions(agent_name,version,instructions,status,evaluation,created_by) VALUES($1,$2,$3,'draft',$4::jsonb,'harry')",[agent,version,proposal,JSON.stringify({precheck:check})]);
+      await reply("Prepared "+agent+" optimisation proposal v"+version+". It is not active. Next: evaluate agent "+agent+" version "+version+". Activation requires your explicit instruction.");
+      return;
+    }
+    if (evaluateMatch) {
+      const agent=evaluateMatch[1].toLowerCase(),version=Number(evaluateMatch[2]);
+      const row=await db.query("SELECT instructions FROM agent_prompt_versions WHERE agent_name=$1 AND version=$2 AND status IN ('draft','evaluated')",[agent,version]);
+      if(!row.rowCount){await reply("Proposal not found.");return;}
+      const check=evaluateAgentInstructions(agent,row.rows[0].instructions);
+      await db.query("UPDATE agent_prompt_versions SET status='evaluated',evaluation=$1::jsonb WHERE agent_name=$2 AND version=$3",[JSON.stringify(check),agent,version]);
+      await reply("Evaluation "+agent+" v"+version+": "+(check.passed?"PASSED structural checks":"FAILED")+". Missing: "+check.missing.join(", ")+"; blocked: "+check.blocked.join(", ")+".");
+      return;
+    }
+    if (activateMatch) {
+      const agent=activateMatch[1].toLowerCase(),version=Number(activateMatch[2]),client=await db.connect();
+      try {
+        await client.query("BEGIN");
+        const row=await client.query("SELECT instructions,status,evaluation FROM agent_prompt_versions WHERE agent_name=$1 AND version=$2 FOR UPDATE",[agent,version]);
+        if(!row.rowCount||row.rows[0].status!=="evaluated"||row.rows[0].evaluation?.passed!==true){await client.query("ROLLBACK");await reply("Activation refused. Only a proposal that passed evaluation can be activated.");return;}
+        await client.query("UPDATE agent_prompt_versions SET status='retired' WHERE agent_name=$1 AND status='active'",[agent]);
+        await client.query("UPDATE agent_prompt_versions SET status='active',activated_at=NOW() WHERE agent_name=$1 AND version=$2",[agent,version]);
+        await client.query("UPDATE agent_prompt_registry SET active_version=$2,instructions=$3,updated_at=NOW() WHERE agent_name=$1",[agent,version,row.rows[0].instructions]);
+        await client.query("COMMIT");
+        await client.query("INSERT INTO agent_audit_log(id,actor_id,action,details) VALUES($1,'telegram-founder','agent_prompt_activated',$2::jsonb)",[randomUUID(),JSON.stringify({agent,version})]);
+        await reply("Activated "+agent+" version "+version+". Previous versions remain available for rollback.");
+      } catch(error) {await client.query("ROLLBACK").catch(()=>{});throw error;} finally {client.release();}
+      return;
+    }
     if (intent.kind === "reset") {
       await resetAgentCircuitBreaker(intent.agent);
       await reply("Reset complete. " + intent.agent + " is cleared for new work. Existing CRM records and queued drafts were not changed.");
@@ -2585,7 +2512,8 @@ async function dispatchApprovedQueue(): Promise<void> {
     const lock = await client.query("SELECT pg_try_advisory_lock(hashtext($1)) AS locked", ["dfqlabs-os1-approved-dispatcher"]);
     locked = Boolean(lock.rows[0]?.locked);
     if (!locked) return;
-
+    const dispatchWindow = await client.query("SELECT next_allowed_at, EXTRACT(EPOCH FROM (next_allowed_at - NOW()))::int AS wait_seconds FROM whatsapp_dispatch_state WHERE id=1");
+    if (Number(dispatchWindow.rows[0]?.wait_seconds || 0) > 0) return;
     await client.query("BEGIN");
     const selected = await client.query(`
       SELECT * FROM agent_queue
@@ -2680,12 +2608,12 @@ async function dispatchApprovedQueue(): Promise<void> {
     // Keep the lead row locked through the final DNC check and WhatsApp handoff.
     // If delivery becomes uncertain, the queue is failed for manual verification and is never auto-retried.
     await client.query("UPDATE agent_queue SET metadata=metadata || $1::jsonb WHERE id=$2 AND status='sending'", [JSON.stringify({ outboundId: outbound.id, leadId: lead.id }), claimedItem.id]);
-    // Commit the prepared outbound record before the external side effect.
-    // A crash after WhatsApp accepts the message can then be reconciled from its receipt.
+    await client.query("UPDATE whatsapp_dispatch_state SET last_attempt_at=NOW(), next_allowed_at=NOW()+INTERVAL '180 seconds', last_queue_item_id=$1, last_result='attempting', updated_at=NOW() WHERE id=1", [claimedItem.id]);
     await client.query("COMMIT");
     const delivery = await whatsappBridge.sendText(phone.international, claimedItem.draft_content);
     if (!delivery.messageId) throw new Error("WhatsApp returned no message ID; delivery outcome is uncertain. Verify manually before retrying.");
     const sentAt = new Date().toISOString();
+    await db.query("UPDATE whatsapp_dispatch_state SET last_sent_at=$1::timestamptz, next_allowed_at=$1::timestamptz+INTERVAL '180 seconds', last_result='sent', updated_at=NOW() WHERE id=1", [sentAt]);
     // Persist the external WhatsApp receipt independently before CRM reconciliation.
     await db.query("UPDATE agent_queue SET external_message_id=$1, sent_at=$2::timestamptz, metadata=metadata || $3::jsonb, updated_at=NOW() WHERE id=$4 AND status='sending'", [
       delivery.messageId, sentAt, JSON.stringify({ deliveryConfirmed: true }), claimedItem.id
@@ -2751,7 +2679,7 @@ async function dispatchApprovedQueue(): Promise<void> {
     }
     dispatcherBusy = false;
     if (sentSuccessfully || shouldDrainQueue) {
-      const timer = setTimeout(() => { void dispatchApprovedQueue(); }, 1800);
+      const timer = setTimeout(() => { void dispatchApprovedQueue(); }, sentSuccessfully ? 180_000 : 1800);
       timer.unref?.();
     }
   }
