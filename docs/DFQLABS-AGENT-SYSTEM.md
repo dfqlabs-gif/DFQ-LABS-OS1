@@ -62,7 +62,7 @@ The bridge currently handles one-to-one text messages and common text captions. 
 - Approving a LinkedIn article marks it ready for manual publishing only.
 - Approving an outbound message places it in the dispatcher. If WhatsApp is not connected, it remains approved.
 - The dispatcher rechecks lead-level and phone-level suppression immediately before sending, records the message through the existing canonical outbound commit path, and stores the WhatsApp external message ID.
-- A persistent `whatsapp_dispatch_state` row reserves a 180-second lease before each external send. Confirmed sends start the next 180-second window from delivery time; uncertain attempts also consume the safety window.
+- A persistent `whatsapp_dispatch_state` row reserves a 300-second crash-safe lease before each external send and refreshes it during a slow in-flight provider call. Confirmed sends start the next 180-second window from delivery time; uncertain attempts retain a conservative cooldown and are never retried automatically.
 - No other agent sends WhatsApp directly. All inbound responses remain drafts requiring founder approval.
 - A send with an uncertain outcome is marked failed for manual verification; it is not automatically retried.
 
