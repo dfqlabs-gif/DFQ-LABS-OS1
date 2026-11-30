@@ -36,11 +36,11 @@ function isHttp(value: string): boolean {
 function normalizeSocialProfileUrl(value: string, social: "instagram" | "linkedin" | "facebook"): string | null {
   try {
     const url = new URL(value);
-    const host = url.hostname.toLowerCase().replace(/^www\\./, "");
-    const path = url.pathname.replace(/\\/+$/, "");
-    if (social === "instagram" && host === "instagram.com" && /^\\/[A-Za-z0-9._]+$/.test(path)) return "https://www.instagram.com" + path + "/";
-    if (social === "linkedin" && host === "linkedin.com" && /^\\/company\\/[A-Za-z0-9._%-]+$/i.test(path)) return "https://www.linkedin.com" + path + "/";
-    if (social === "facebook" && host === "facebook.com" && /^\\/[A-Za-z0-9.%-]+$/.test(path)) return "https://www.facebook.com" + path + "/";
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname.replace(/\/+$/, "");
+    if (social === "instagram" && host === "instagram.com" && /^\/[A-Za-z0-9._]+$/.test(path)) return "https://www.instagram.com" + path + "/";
+    if (social === "linkedin" && host === "linkedin.com" && /^\/company\/[A-Za-z0-9._%-]+$/i.test(path)) return "https://www.linkedin.com" + path + "/";
+    if (social === "facebook" && host === "facebook.com" && /^\/[A-Za-z0-9.%-]+$/.test(path)) return "https://www.facebook.com" + path + "/";
     return null;
   } catch { return null; }
 }
