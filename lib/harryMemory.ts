@@ -111,12 +111,12 @@ function extractConversationSignals(events: HarryMemorySnapshot["events"]): Harr
     const inbound = event.direction === "inbound";
     let category: HarrySignalCategory | null = null;
     if (inbound) {
-      if (/\\b(not interested|no thanks|not now|please stop|do not contact|don't contact|decline|we have decided not to)\\b/i.test(text)) category = "PROSPECT_REJECTION";
-      else if (/\\b(too expensive|price|pricing|budget|cost|concerned|concern|worried|risk|not comfortable|not ready|already (have|working|with))\\b/i.test(text)) category = "PROSPECT_OBJECTION";
-      else if (/\\b(please send|send me|share (the|your|it)|provide|can you send|could you send|i need|we need|i want|would like to receive)\\b/i.test(text)) category = "PROSPECT_REQUEST";
-      else if (/\\b(yes|sure|sounds good|let's talk|lets talk|interested|go ahead|proceed|okay|ok)\\b/i.test(text)) category = "PROSPECT_AGREEMENT";
-      else if (text.includes("?") || /\\b(what|when|where|how|who|why|does|is|can|could|would)\\b/i.test(text)) category = "PROSPECT_QUESTION";
-    } else if (/\\b(i('ll| will) send|i('ll| will) share|i('ll| will) prepare|i('ll| will) put together|i('ll| will) get back|we('ll| will) send|we('ll| will) share)\\b/i.test(text)) {
+      if (/\b(not interested|no thanks|not now|please stop|do not contact|don't contact|decline|we have decided not to)\b/i.test(text)) category = "PROSPECT_REJECTION";
+      else if (/\b(too expensive|price|pricing|budget|cost|concerned|concern|worried|risk|not comfortable|not ready|already (have|working|with))\b/i.test(text)) category = "PROSPECT_OBJECTION";
+      else if (/\b(please send|send me|share (the|your|it)|provide|can you send|could you send|i need|we need|i want|would like to receive)\b/i.test(text)) category = "PROSPECT_REQUEST";
+      else if (/\b(yes|sure|sounds good|let's talk|lets talk|interested|go ahead|proceed|okay|ok)\b/i.test(text)) category = "PROSPECT_AGREEMENT";
+      else if (text.includes("?") || /\b(what|when|where|how|who|why|does|is|can|could|would)\b/i.test(text)) category = "PROSPECT_QUESTION";
+    } else if (/\b(i('ll| will) send|i('ll| will) share|i('ll| will) prepare|i('ll| will) put together|i('ll| will) get back|we('ll| will) send|we('ll| will) share)\b/i.test(text)) {
       category = "DFQLABS_COMMITMENT";
     }
     if (category) signals.push({
