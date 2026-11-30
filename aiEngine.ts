@@ -650,7 +650,6 @@ export function buildAuditPrompt(lead: Lead): string {
 
 ${buildLeadContext(lead)}`;
 }
-}
 
 export function buildObjectionsPrompt(lead: Lead): string {
   return `Predict the top 3 objections this Abuja real estate client is most likely to raise given the CRM context and conversation history (e.g. "we already have an agency", "pricing", "does this actually work"), and write exact, word-for-word, natural rebuttals for each — grounded in Abuja market dynamics and this specific lead's history. Keep each rebuttal sharp and powerful.
