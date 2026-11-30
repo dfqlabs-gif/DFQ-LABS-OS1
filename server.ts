@@ -1875,8 +1875,8 @@ app.post("/api/generate-dm", async (req, res) => {
 
   const stageMap: Record<string, { nextStage: string; objective: string }> = {
     "Outreach Sent":       { nextStage: "Replied / Interested", objective: "Get them to respond. Follow up on the previous touchpoint or introduce a fresh, low-resistance angle." },
-    "Replied / Interested":{ nextStage: "Audit Requested",       objective: "Offer a free custom audit. Transition their general interest into requesting a custom audit." },
-    "Audit Requested":     { nextStage: "Audit Delivered",       objective: "Deliver an outstanding audit insight and invite a 10-minute walk-through call." },
+    "Replied / Interested":{ nextStage: "Continue Conversation", objective: "Answer their actual response and add one useful, evidence-backed observation. A neutral breakdown offer is allowed only if it was already mentioned but not delivered." },
+    "Audit Requested":     { nextStage: "Audit Delivered",       objective: "Prepare and deliver the explicitly requested audit using verified evidence. Never claim it is ready or delivered before it exists. No call invitation." },
     "Audit Delivered":     { nextStage: "Meeting Booked",        objective: "Move them to book a specific strategy session." },
     "Meeting Booked":      { nextStage: "Proposal Sent",         objective: "Follow up on the meeting and send a clear, tailored business proposal." },
     "Proposal Sent":       { nextStage: "Client Closed",         objective: "Follow up to address final concerns and close the deal." },
@@ -2091,7 +2091,7 @@ Generate a VALUE_DM that follows the user's requested strategy while remaining f
       FOLLOW_UP: "A follow-up in an active conversation. Pick up where the last exchange left off. One objective. 2-4 sentences.",
       REACTIVATION_DM: "A re-engagement for a cold lead. New angle, no guilt-trip, no re-pitch. 2-3 sentences.",
       NURTURE_DM: "A nurture message. Provide value without asking for anything (VALUE_DM-style, no CTA) unless a sales step is clearly warranted. 3-4 sentences.",
-      INTRODUCTION_DM: "A first-touch cold outreach DM. Hook on a positioning gap. Ask only for permission to send a breakdown. No pitching. 2-3 sentences.",
+      INTRODUCTION_DM: "A first-touch cold outreach DM. Share one verified, prospect-specific observation and one immediately useful recommendation. No breakdown offer, permission ask, question, pitch or CTA. 2-4 concise sentences.",
       RESPONSE_DM: "A reply to a prospect who just messaged. Continue the dialog. One objective. 2-3 sentences.",
     };
     styleInstructions = `You are Alex from DFQ Labs writing directly to ${lead.name || "this prospect"} at ${lead.company || "their company"} (${lead.clientType || "Real Estate"}).
@@ -2280,8 +2280,8 @@ app.post("/api/agents/generate", async (req, res) => {
         const inboundThread = [lead.prospectInitialResponse || "", lead.prospectLatestResponse || "", ...(Array.isArray(lead.conversationLog) ? lead.conversationLog.filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply").map((entry: any) => entry.text || "") : [])].filter(Boolean);
         const explicitRequest = inboundThread.find((text: string) => !/\b(?:do not|don\x27t|not interested|never|stop|no thanks|no longer)\b/i.test(text) && /\b(?:please|kindly|yes|sure|send|share|forward|prepare|do)\b.{0,100}\b(?:audit|breakdown|review|proposal|report)\b|\b(?:audit|breakdown|review|proposal|report)\b.{0,100}\b(?:send|share|forward|prepare|please)\b/i.test(text)) || "";
         const priorOutboundText=[...(lead.outboundMessages||[]).map((x:any)=>String(x.messageText||"")),...(lead.conversationLog||[]).filter((x:any)=>x.direction==="outbound").map((x:any)=>String(x.text||""))].join(" ");
-        const breakdownPreviouslyMentioned=/\\bbreakdown\\b/i.test(priorOutboundText);
-        const breakdownDelivered=/\\b(?:here is|attached is|sent|delivered|shared|forwarded)\\b.{0,60}\\b(?:breakdown|audit)\\b/i.test(priorOutboundText);
+        const breakdownPreviouslyMentioned=/\bbreakdown\b/i.test(priorOutboundText);
+        const breakdownDelivered=lead.status==="Audit Delivered"||/\b(?:i(?: have|\x27ve)? sent|here(?: is|\x27s)|attached (?:is|the)|sharing (?:the|that))\b.{0,60}\b(?:breakdown|audit)\b/i.test(priorOutboundText);
         const breakdownOfferAllowed=actionType==="follow_up"&&breakdownPreviouslyMentioned&&!breakdownDelivered;
         const policy = validateOutboundPolicy(draft, { messageType: effectiveMessageType, actionType, explicitProspectRequest: !!explicitRequest, prospectRequestEvidence: explicitRequest, breakdownOfferAllowed });
         if (!policy.allowed) { skipped.push((lead.company || lead.name || leadId) + ": outbound policy blocked the draft — " + policy.reason); continue; }
@@ -2298,18 +2298,19 @@ app.post("/api/agents/generate", async (req, res) => {
               .map(match => ({ title: String(match[1]).slice(0, 180), url: String(match[2]).slice(0, 500), excerpt: String(match[3]).slice(0, 500) }))
           : [];
         const id = randomUUID();
-        const idempotencyKey = "agent-draft:" + leadId + ":" + actionType + ":" + new Date().toISOString().slice(0,10);
+        const idempotencyKey = "agent-draft-v3:" + leadId + ":" + actionType + ":" + new Date().toISOString().slice(0,10);
         const saved = await db.query(`
           INSERT INTO agent_queue (id, lead_id, agent_name, action_type, draft_content, metadata, reasoning, idempotency_key)
           VALUES ($1,$2,$8,$3,$4,$5::jsonb,$6,$7)
-          ON CONFLICT (idempotency_key) DO UPDATE SET idempotency_key = EXCLUDED.idempotency_key
+          ON CONFLICT (idempotency_key) DO NOTHING
           RETURNING *
         `, [
           id, leadId, actionType, draft,
-          JSON.stringify({ company: lead.company, contact_name: lead.name, messageType: effectiveMessageType, message_type: effectiveMessageType, model: GEMINI_MODEL, chronologyAware: true, researchSources, explicitProspectRequest: !!explicitRequest, prospectRequestEvidence: explicitRequest || null, researchProfile: (lead as any).researchProfile || null, breakdownOfferAllowed }),
+          JSON.stringify({ company: lead.company, contact_name: lead.name, messageType: effectiveMessageType, message_type: effectiveMessageType, model: GEMINI_MODEL, policyVersion: "DFQLABS_OUTBOUND_V3", generatedAt: new Date().toISOString(), chronologyAware: true, researchSources, explicitProspectRequest: !!explicitRequest, prospectRequestEvidence: explicitRequest || null, researchProfile: (lead as any).researchProfile || null, breakdownOfferAllowed }),
           String(brain.reasoningSummary || brain.recommendedAction || "Generated from the authoritative CRM record and conversation history.").slice(0,5000),
           idempotencyKey, agentName
         ]);
+        if (!saved.rowCount) { skipped.push((lead.company || lead.name || leadId) + ": a current-version draft already exists; the existing review item was not silently reused."); continue; }
         staged.push(saved.rows[0]);
         sameDayQueue.push({ leadId: String(leadId), company: String(lead.company || ""), phone: String(lead.phone || lead.whatsapp || "") });
         consecutiveFailures = 0;
