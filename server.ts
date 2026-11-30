@@ -711,31 +711,64 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
               city: String((lead as any).city || (lead as any).location || "Nigeria"),
               industry: lead.clientType || "Real Estate",
               search: async (queries) => {
+                let primary: Awaited<ReturnType<typeof searchWebWithFallback>> | null = null;
+                let primaryError: unknown = null;
                 try {
-                  return await searchWebWithFallback(queries);
-                } catch (providerError) {
-                  const apiKey = getGeminiApiKey();
-                  if (!apiKey) throw providerError;
+                  primary = await searchWebWithFallback(queries);
+                } catch (error) {
+                  primaryError = error;
+                }
+
+                // A successful HTTP response is not necessarily useful research.
+                // Trigger Google grounding when the first provider returns too few
+                // results or none that mention the prospect's distinctive brand tokens.
+                const genericTokens = new Set(["team","the","company","limited","ltd","llc","plc","developers","developer","development","properties","property","realty","real","estate","homes","group","nigeria","nigerian","abuja","lagos","port","harcourt"]);
+                const brandTokens = companyName.toLowerCase().match(/[a-z0-9]{3,}/g)?.filter(token => !genericTokens.has(token)) || [];
+                const hasBrandMatch = !!primary?.results.some(item => {
+                  const haystack = (item.title + " " + item.snippet + " " + item.url).toLowerCase();
+                  return brandTokens.some(token => haystack.includes(token));
+                });
+                if (primary && primary.results.length >= 2 && hasBrandMatch) return primary;
+
+                const apiKey = getGeminiApiKey();
+                if (!apiKey) {
+                  if (primary) return primary;
+                  throw primaryError || new Error("No attributable search results and Google Search fallback is unavailable.");
+                }
+                try {
                   const ai = new GoogleGenAI({ apiKey });
                   const response = await ai.models.generateContent({
                     model: process.env.GEMINI_SCOUT_MODEL || GEMINI_MODEL,
-                    contents: "Use Google Search to research the real-world business identity and public website/social profiles for " + companyName + " in " + String((lead as any).city || (lead as any).location || "Nigeria") + ". Search its exact name and likely official website, Instagram and LinkedIn pages. Summarize what the business does and list only pages actually returned by search. Do not invent URLs or facts.",
+                    contents: "Use Google Search to research the real-world business identity and public website/social profiles for " + companyName + " in " + String((lead as any).city || (lead as any).location || "Nigeria") + ". Search these exact queries: " + queries.join("; ") + ". Return only publicly indexed pages that actually identify this same business. Do not invent URLs, ownership, locations or facts.",
                     config: { tools: [{ googleSearch: {} }], maxOutputTokens: 2500, temperature: 0.1 } as any,
                   });
                   const metadata: any = response.candidates?.[0]?.groundingMetadata || {};
                   const snippet = String(response.text || "").slice(0, 1200);
-                  const results = (metadata.groundingChunks || []).map((chunk: any) => ({
+                  const groundedResults = (metadata.groundingChunks || []).map((chunk: any) => ({
                     title: String(chunk.web?.title || "").slice(0, 200),
                     url: String(chunk.web?.uri || ""),
                     snippet: String(chunk.web?.text || snippet).slice(0, 1200),
                     provider: "google_grounding" as const,
                   })).filter((item: any) => /^https?:\/\//i.test(item.url));
-                  if (!results.length) throw new Error("Google Search grounding returned no cited public pages.");
-                  return { results, provider: "google_grounding", queries };
+                  if (!groundedResults.length) {
+                    if (primary) return primary;
+                    throw new Error("Google Search grounding returned no cited public pages.");
+                  }
+                  const seen = new Set<string>();
+                  const results = [...(primary?.results || []), ...groundedResults].filter(item => {
+                    const key = item.url.toLowerCase().replace(/\/$/, "");
+                    if (!key || seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                  });
+                  return { results, provider: primary ? primary.provider + "+google_grounding" : "google_grounding", queries };
+                } catch (groundingError) {
+                  if (primary) return primary;
+                  throw groundingError;
                 }
               },
             });
-            if (profile.status !== "verified" || profile.sources.length < 2) {
+            if (profile.status === "insufficient" || profile.status === "conflicting" || profile.confidence === "low" || profile.sources.length < 2) {
               results[index] = { staged: [], skipped: [companyName + ": public research did not return enough attributable evidence. No URLs or observations were guessed."] };
               continue;
             }
