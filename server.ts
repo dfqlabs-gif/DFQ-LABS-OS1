@@ -775,9 +775,13 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
               },
             });
             if (profile.status === "insufficient" || profile.status === "conflicting" || profile.confidence === "low" || profile.sources.length < 2) {
+              const importedInbound = [lead.prospectInitialResponse || "", lead.prospectLatestResponse || ""]
+                .filter(Boolean)
+                .flatMap(value => String(value).split(/\\n+/))
+                .filter(line => !/\\]\\s*(?:Alexander John|Alex(?:ander)?|Sa['’]adatu Mohammed|Saadatu Muhammad)\\s*:/i.test(line))
+                .join("\\n");
               const inboundEvidence = [
-                lead.prospectInitialResponse || "",
-                lead.prospectLatestResponse || "",
+                importedInbound,
                 ...(Array.isArray(lead.conversationLog) ? lead.conversationLog.filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply").map((entry: any) => String(entry.text || "")) : []),
               ].filter(Boolean).join("\\n").trim();
               const meaningfulInbound = inboundEvidence
