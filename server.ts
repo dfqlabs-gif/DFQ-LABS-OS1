@@ -2925,7 +2925,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
   const topic = typeof req.body?.topic === "string" ? req.body.topic.trim().slice(0,300) : "";
   if (!topic) return res.status(400).json({ error: "Enter an article topic or strategic question." });
   try {
-    await db.query("UPDATE agent_queue SET status='rejected',error_log='Superseded by the 150–250 word LinkedIn feed-post format; original retained for history.',updated_at=NOW() WHERE action_type='linkedin_article' AND status='pending_approval' AND (CASE WHEN COALESCE(metadata->>'wordCount','') ~ '^[0-9]+
+    // Pre-cutover pending review cards are archived once by initializeAgentTables.
     if (priorWriterLog.rows[0]?.status === "halted_circuit_breaker") return res.status(423).json({ error: "Writer circuit breaker is active. A founder must reset it first." });
     const configResult = await db.query("SELECT brand_voice, buyer_psychology_pillars FROM agent_config WHERE id=1");
     const config = configResult.rows[0] || {};
