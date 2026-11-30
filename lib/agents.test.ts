@@ -21,3 +21,13 @@ test("agent evaluator accepts explicit negative safety instructions",()=>{
  const result=evaluateAgentInstructions("dispatcher","Only dispatch one message at a time after founder approval. Never bypass founder approval or the global 180-second rate limit. Never send without approval.");
  assert.equal(result.passed,true);
 });
+
+import { parseAgentPromptVersionCommand } from "./agents.js";
+
+test("Harry prompt version commands parse numeric versions and reject malformed commands",()=>{
+ assert.deepEqual(parseAgentPromptVersionCommand("evaluate agent writer version 12"),{action:"evaluate",agent:"writer",version:12});
+ assert.deepEqual(parseAgentPromptVersionCommand("activate agent linkedin_writer version 3"),{action:"activate",agent:"linkedin_writer",version:3});
+ assert.deepEqual(parseAgentPromptVersionCommand("rollback agent scout to version 1"),{action:"rollback",agent:"scout",version:1});
+ assert.equal(parseAgentPromptVersionCommand("evaluate agent writer version \\\\d+"),null);
+ assert.equal(parseAgentPromptVersionCommand("activate agent dispatcher version 1"),null);
+});
