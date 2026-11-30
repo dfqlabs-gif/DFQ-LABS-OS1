@@ -216,8 +216,11 @@ export function buildLeadContext(lead: Lead): string {
   ].filter(Boolean).join("\n\n");
 
   const intelligenceContext = buildSalesIntelligenceContext(lead);
+  const harryMemoryContext = buildHarryMemoryContext(lead);
 
   return `${intelligenceContext}
+
+${harryMemoryContext}
 
 === CRM CONTEXT ===
 Lead ID: ${lead.id}
