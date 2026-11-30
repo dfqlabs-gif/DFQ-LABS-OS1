@@ -217,7 +217,7 @@ async function handleWhatsAppInbound(message: WhatsAppInbound): Promise<void> {
       lead,
       {
         requestedMessageType: "RESPONSE_DM" as any,
-        task: `A new inbound WhatsApp reply has just arrived. Respond to the actual message in context, not with a generic follow-up. Match the prospect's tone, answer their question directly if they asked one, and pursue only the next appropriate conversational objective. Do not restart the pitch, repeat prior angles, invent facts, or send a CTA if the prospect has not invited one. DFQ Labs voice: ${config.brand_voice || "Sharp, consultative, peer-to-peer."}. Buyer psychology pillars: ${(config.buyer_psychology_pillars || []).join("; ")}.`,
+        task: `A new inbound WhatsApp reply has just arrived. Respond to the actual message in context, not with a generic follow-up. Match the prospect's tone, answer their question directly if they asked one, and pursue only the next appropriate conversational objective. Do not restart the pitch, repeat prior angles, invent facts, or send a CTA if the prospect has not invited one. DFQ Labs voice: ${config.brand_voice || "Sharp, consultative, peer-to-peer."}. Buyer psychology pillars: ${(config.buyer_psychology_pillars || []).join("; ")}. Active inbox agent configuration: ${await getActiveAgentInstructions("inbox_sync")}.`,
       },
       (prompt, maxTokens) => callGemini(SYSTEM_PROMPT, prompt, GEMINI_MODEL, maxTokens),
     );
