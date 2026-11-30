@@ -68,7 +68,7 @@ test("prospect context keeps profile, anchors, chronology, and previous outbound
   assert.match(context, /=== ORIGINAL YOUR DM ===/);
   assert.match(context, /=== THEIR INITIAL RESPONSE ===/);
   assert.match(context, /=== LATEST THREAD: SUBSEQUENT MESSAGES/);
-  assert.match(context, /=== PREVIOUS OUTBOUND RECORDS ===/);
+  assert.match(context, /=== PREVIOUS OUTBOUND RECORDS/);
   assert.match(context, /Specific earlier outbound/);
 });
 

@@ -9,6 +9,7 @@ import { inflateRawSync, inflateSync } from "node:zlib";
 import { SYSTEM_PROMPT } from "./aiEngine";
 import { runSalesBrainWithGenerator } from "./salesBrain";
 import type { Lead } from "./types";
+import { mergeHarryMemory } from "./lib/harryMemory";
 import { LEARNING_OUTCOMES, analyzeLearningEvents, buildLearningEvent, relevantInsights, summarizeLearning, type LearningEvent, type LearningInsight } from "./lib/learning";
 import { stripAttachmentContent } from "./lib/attachments";
 import { describeDbError, runSnapshotReplaceTransaction, summarizeImportBatch, summarizeSnapshotImport } from "./lib/imports";
@@ -383,6 +384,8 @@ function mergeSentOutboundUpdate(current: any, incoming: any) {
     else mergedOutbound.push(outbound);
   }
 
+  // Preserve founder memory when a stale browser saves unrelated lead fields.
+  const mergedHarryMemory = mergeHarryMemory(current.harryMemory, incoming.harryMemory);
   return {
     ...incoming,
     dmText: openingDm,
@@ -390,6 +393,7 @@ function mergeSentOutboundUpdate(current: any, incoming: any) {
     conversationLog: [...currentLog, ...appendedEntries],
     outboundMessages: mergedOutbound,
     removedConversationEvents,
+    ...(mergedHarryMemory ? { harryMemory: mergedHarryMemory } : {}),
   };
 }
 
@@ -2054,7 +2058,13 @@ app.post("/api/value-dm", async (req, res) => {
 
   // Generation must never be based on a browser snapshot.  Resolve the lead
   // immediately before context assembly so every surface sees the same CRM.
-  const lead = await getAuthoritativeLead(leadId);
+  let lead: Lead | null;
+  try {
+    lead = await getAuthoritativeLead(leadId);
+  } catch (error) {
+    console.error("POST /api/value-dm prospect memory retrieval failed:", error);
+    return res.status(503).json({ error: "Harry could not retrieve this prospect's authoritative CRM history. No draft was generated. Retry after the CRM connection is restored." });
+  }
   if (!lead) { res.status(404).json({ error: "Lead not found." }); return; }
 
   const type: string = messageType || "VALUE_DM";

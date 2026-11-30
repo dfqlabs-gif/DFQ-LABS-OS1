@@ -9,6 +9,7 @@
 import { Lead } from "./types";
 import { BUSINESS_CONTEXT, callClaude } from "./prompts";
 import { scoreLead, daysSince, hoursSince, SERVICE_VALUE, STAGE_PROBABILITY, today } from "./constants";
+import { buildHarryMemoryContext } from "./lib/harryMemory";
 
 // ─── Reasoning framework applied to every AI call ──────────────────────────
 export const REASONING_ENGINE_IDENTITY = `You are NOT an AI copywriter.
@@ -213,8 +214,11 @@ export function buildLeadContext(lead: Lead): string {
   ].filter(Boolean).join("\n\n");
 
   const intelligenceContext = buildSalesIntelligenceContext(lead);
+  const harryMemoryContext = buildHarryMemoryContext(lead);
 
   return `${intelligenceContext}
+
+${harryMemoryContext}
 
 === CRM CONTEXT ===
 Lead ID: ${lead.id}
@@ -241,9 +245,12 @@ Internal notes: ${lead.notes || "none"}
 
 === CONVERSATION THREAD ===
 ${lead.prospectInitialResponse ? "=== THEIR INITIAL RESPONSE (CRM FIELD) ===\n" + lead.prospectInitialResponse + "\n" : ""}${lead.prospectLatestResponse ? "=== THEIR LATEST RESPONSE (CRM FIELD) ===\n" + lead.prospectLatestResponse + "\n" : ""}${formatConversationLog(lead)}
-=== PREVIOUS OUTBOUND RECORDS ===
+=== PREVIOUS OUTBOUND RECORDS (latest 40; full ledger remains persisted) ===
 ${(lead.outboundMessages || []).length
-  ? lead.outboundMessages.map(message => `[${message.status}] ${message.sentAt || message.generatedAt} — ${message.messageType} via ${message.source}: ${message.messageText}`).join("\n")
+  ? [
+      ((lead.outboundMessages || []).length > 40 ? `[${(lead.outboundMessages || []).length - 40} older outbound record(s) omitted from this prompt; consult the rolling relationship summary and persisted ledger.]` : ""),
+      ...(lead.outboundMessages || []).slice(-40).map(message => `[${message.status}] ${message.sentAt || message.generatedAt} — ${message.messageType} via ${message.source}: ${message.messageText}`)
+    ].filter(Boolean).join("\n")
   : "No persisted outbound records."}
 ${attachmentBlock ? "\n" + attachmentBlock + "\n" : ""}=== END CONTEXT ===`;
 }
