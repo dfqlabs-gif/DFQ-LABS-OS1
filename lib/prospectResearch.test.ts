@@ -66,7 +66,7 @@ test("strong company match with an explicitly contradictory city is marked confl
  const profile=await researchProspectCompany({
   companyName:"Team Briller",city:"Abuja",
   search:async()=>({provider:"fixture",queries:[],results:[
-   {title:"Team Briller — based in Copenhagen",url:"https://example-directory.test/team-briller",snippet:"Team Briller is a construction and real estate development company based in Copenhagen."}
+   {title:"Team Briller — based in Copenhagen",url:"https://rocketreach.co/team-briller",snippet:"Team Briller is a construction and real estate development company based in Copenhagen."}
   ]})
  });
  assert.equal(profile.status,"conflicting");
