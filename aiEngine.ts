@@ -540,7 +540,6 @@ If the prospect already agreed to receive it, fulfil that commitment without ask
 Never offer an unsolicited audit, consultation, call, proposal or service. Use 2–4 concise sentences, zero emojis and zero exclamation marks. All outbound content remains a draft until exact founder approval.
 Output ONLY the message.`;
 }
-}
 
 /** Browser adapter for the server-owned Sales Brain. */
 async function runAuthoritativeSalesBrain(leadId: string, task: string, requestedMessageType = "FOLLOW_UP") {
