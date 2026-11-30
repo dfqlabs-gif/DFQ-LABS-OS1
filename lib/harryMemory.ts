@@ -4,7 +4,7 @@ import { conversationEventId } from "./conversationEvents";
 export type HarryRelationship =
   | "COLD" | "CONTACTED" | "WARM" | "ESTABLISHED" | "COMMERCIAL"
   | "DORMANT" | "NURTURE" | "CLOSED_WON" | "CLOSED_LOST";
-export type HarryTemporalStatus = "RECENT" | "DEVELOPING" | "STALE" | "DORMANT" | "LONG_DORMANT";
+export type HarryTemporalStatus = "UNKNOWN" | "RECENT" | "DEVELOPING" | "STALE" | "DORMANT" | "LONG_DORMANT";
 export type HarryEvidence = "VERIFIED_FACT" | "REASONABLE_OBSERVATION" | "UNKNOWN";
 
 export interface HarryMemoryNote {
@@ -13,6 +13,8 @@ export interface HarryMemoryNote {
   category: "CONTEXT" | "COMMITMENT" | "OBJECTION" | "PREFERENCE" | "CORRECTION";
   evidence: HarryEvidence;
   source: string;
+  sourceRecordId?: string;
+  status?: "INFO" | "OPEN" | "FULFILLED";
   createdAt: string;
   createdBy: string;
 }
@@ -24,6 +26,7 @@ export interface HarryMemory {
 }
 export interface HarryMemorySnapshot {
   relationship: HarryRelationship;
+  underlyingRelationship: HarryRelationship;
   temporalStatus: HarryTemporalStatus;
   firstContactAt: string | null;
   lastOutboundAt: string | null;
@@ -37,6 +40,7 @@ export interface HarryMemorySnapshot {
   proposalSent: boolean;
   commitments: Array<{ text: string; sourceId: string; at: string; confidence: "REASONABLE_OBSERVATION" }>;
   events: Array<{ id: string; at: string; direction: string; label: string; text: string }>;
+  rollingSummary: string[];
   notes: HarryMemoryNote[];
 }
 
@@ -49,29 +53,49 @@ const iso = (ms: number | null) => ms === null ? null : new Date(ms).toISOString
 const daysBetween = (from: number, to: number) => Math.max(0, Math.floor((to - from) / 86_400_000));
 
 function temporal(days: number | null): HarryTemporalStatus {
-  if (days === null || days <= 7) return "RECENT";
+  if (days === null) return "UNKNOWN";
+  if (days <= 7) return "RECENT";
   if (days <= 21) return "DEVELOPING";
   if (days <= 45) return "STALE";
   if (days <= 90) return "DORMANT";
   return "LONG_DORMANT";
 }
 
-function classifyRelationship(lead: Lead, inboundCount: number, meaningfulCount: number): HarryRelationship {
+function classifyUnderlyingRelationship(lead: Lead, inboundCount: number, meaningfulCount: number, sentCount: number): HarryRelationship {
   if (lead.status === "Closed") return "CLOSED_WON";
   if (lead.status === "Lost") return "CLOSED_LOST";
-  if (lead.harryMemory?.relationshipOverride) return lead.harryMemory.relationshipOverride;
   if (["Audit Requested", "Audit Delivered", "Value Given", "Discovery Call Booked", "Discovery Call Done", "Proposal Sent"].includes(lead.status)) return "COMMERCIAL";
   if (meaningfulCount >= 5 || (inboundCount >= 2 && meaningfulCount >= 3)) return "ESTABLISHED";
   if (inboundCount > 0) return "WARM";
-  if ((lead.outboundMessages || []).some(m => m.status === "SENT") || !!lead.dmText || lead.status !== "New") return "CONTACTED";
+  if (sentCount > 0 || !!lead.dmText || lead.status !== "New") return "CONTACTED";
   return "COLD";
+}
+
+function rollingSummary(lead: Lead, events: HarryMemorySnapshot["events"], relationship: HarryRelationship, lastMeaningful: string | null, days: number | null): string[] {
+  const summary: string[] = [];
+  const first = events[0];
+  if (first) summary.push(`Relationship origin: first recorded ${first.direction} interaction on ${first.at}; source ${first.id}.`);
+  else summary.push("Relationship origin: no timestamped message evidence is currently available.");
+  const inbound = events.filter(e => e.direction === "inbound");
+  const outbound = events.filter(e => e.direction === "outbound");
+  if (inbound.length) summary.push(`Prospect engagement: ${inbound.length} recorded inbound message(s); latest on ${inbound.at(-1)!.at}.`);
+  if (outbound.length) summary.push(`DFQLABS communication: ${outbound.length} recorded sent outbound message(s); latest on ${outbound.at(-1)!.at}.`);
+  const completed: string[] = [];
+  if (["Audit Delivered", "Value Given", "Discovery Call Booked", "Discovery Call Done", "Proposal Sent", "Closed"].includes(lead.status)) completed.push("audit/value deliverable marked completed by CRM stage");
+  if (["Discovery Call Done", "Proposal Sent", "Closed"].includes(lead.status)) completed.push("discovery call marked completed by CRM stage");
+  if (["Proposal Sent", "Closed"].includes(lead.status)) completed.push("proposal marked sent by CRM stage");
+  if (completed.length) summary.push(`CRM-recorded milestones: ${completed.join("; ")}.`);
+  const openCommitments = (lead.harryMemory?.notes || []).filter(n => n.category === "COMMITMENT" && n.status !== "FULFILLED");
+  if (openCommitments.length) summary.push(`Founder-tracked open commitments: ${openCommitments.map(n => n.content).join(" | ")}.`);
+  if (lead.notes?.trim()) summary.push(`Existing CRM notes: ${lead.notes.trim().slice(0, 700)}`);
+  summary.push(`Current relationship classification: ${relationship}. Last meaningful interaction: ${lastMeaningful || "unknown"} (${days === null ? "elapsed time unknown" : `${days} days ago`}).`);
+  return summary;
 }
 
 export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnapshot {
   const nowMs = now.getTime();
   const events = (lead.conversationLog || [])
-    .filter(e => e.type === "dm" || e.type === "reply")
-    .filter(e => e.status !== "reversed")
+    .filter(e => (e.type === "dm" || e.type === "reply") && e.status !== "reversed")
     .map(e => ({
       id: conversationEventId(e), at: e.ts,
       direction: e.direction || (e.type === "reply" ? "inbound" : "outbound"),
@@ -81,16 +105,18 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
     .sort((a, b) => (dateMs(a.at) || 0) - (dateMs(b.at) || 0));
 
   const outboundRecords = (lead.outboundMessages || []).filter(m => m.status === "SENT" && dateMs(m.sentAt));
-  const firstContact = [
-    ...events.map(e => dateMs(e.at)),
-    ...outboundRecords.map(m => dateMs(m.sentAt)),
-  ].filter((x): x is number => x !== null).sort((a, b) => a - b)[0] ?? null;
+  const eventOutboundIds = new Set((lead.conversationLog || []).map(e => e.outboundId).filter(Boolean));
+  const outboundOnlyEvents = outboundRecords
+    .filter(m => !eventOutboundIds.has(m.id))
+    .map(m => ({ id: m.id, at: m.sentAt!, direction: "outbound", label: `${m.messageType} sent (outbound record)`, text: m.messageText || "" }));
+  const allEvents = [...events, ...outboundOnlyEvents].sort((a, b) => (dateMs(a.at) || 0) - (dateMs(b.at) || 0));
+
+  const firstContact = allEvents.length ? dateMs(allEvents[0].at) : null;
   const outboundTimes = [
-    ...events.filter(e => e.direction === "outbound").map(e => dateMs(e.at)),
-    ...outboundRecords.map(m => dateMs(m.sentAt)),
+    ...allEvents.filter(e => e.direction === "outbound").map(e => dateMs(e.at)),
     dateMs(lead.lastContacted),
   ].filter((x): x is number => x !== null);
-  const inboundTimes = events.filter(e => e.direction === "inbound").map(e => dateMs(e.at)).filter((x): x is number => x !== null);
+  const inboundTimes = allEvents.filter(e => e.direction === "inbound").map(e => dateMs(e.at)).filter((x): x is number => x !== null);
   const meaningfulTimes = [...outboundTimes, ...inboundTimes, dateMs(lead.lastMeaningfulTouchpoint)]
     .filter((x): x is number => x !== null);
   const lastOutbound = outboundTimes.length ? Math.max(...outboundTimes) : null;
@@ -98,45 +124,51 @@ export function buildHarryMemory(lead: Lead, now = new Date()): HarryMemorySnaps
   const lastMeaningful = meaningfulTimes.length ? Math.max(...meaningfulTimes) : null;
   const elapsed = lastMeaningful === null ? null : daysBetween(lastMeaningful, nowMs);
   const inboundCount = inboundTimes.length + (lead.prospectInitialResponse ? 1 : 0);
-  const meaningfulCount = events.length + (lead.dmText ? 1 : 0) + (lead.prospectInitialResponse ? 1 : 0);
-  const commitments = events.filter(e =>
+  const meaningfulCount = allEvents.length + (lead.prospectInitialResponse ? 1 : 0);
+  const sentCount = outboundRecords.length || allEvents.filter(e => e.direction === "outbound").length;
+  const underlyingRelationship = classifyUnderlyingRelationship(lead, inboundCount, meaningfulCount, sentCount);
+  const override = lead.harryMemory?.relationshipOverride;
+  const relationship = override || (
+    ["WARM", "ESTABLISHED", "COMMERCIAL"].includes(underlyingRelationship) && elapsed !== null && elapsed > 45
+      ? "DORMANT"
+      : underlyingRelationship
+  );
+  const commitments = allEvents.filter(e =>
     e.direction === "outbound" &&
     /\b(i('ll| will) send|i('ll| will) share|i('ll| will) prepare|i('ll| will) put together|i('ll| will) get back|we('ll| will) send|we('ll| will) share)\b/i.test(e.text)
   ).map(e => ({ text: e.text.slice(0, 500), sourceId: e.id, at: e.at, confidence: "REASONABLE_OBSERVATION" as const }));
+  const auditDelivered = ["Audit Delivered", "Value Given", "Discovery Call Booked", "Discovery Call Done", "Proposal Sent", "Closed"].includes(lead.status);
+  const meetingBooked = !!lead.meetingScheduledAt || ["Discovery Call Booked", "Discovery Call Done", "Proposal Sent", "Closed"].includes(lead.status);
+  const proposalSent = ["Proposal Sent", "Closed"].includes(lead.status);
+  const notes = lead.harryMemory?.notes || [];
+  const eventsForSummary = allEvents.map(e => ({ ...e, at: new Date(e.at).toISOString() }));
+  const lastMeaningfulIso = iso(lastMeaningful);
+  const summary = rollingSummary(lead, eventsForSummary, relationship, lastMeaningfulIso, elapsed);
 
   return {
-    relationship: classifyRelationship(lead, inboundCount, meaningfulCount),
-    temporalStatus: temporal(elapsed),
-    firstContactAt: iso(firstContact),
-    lastOutboundAt: iso(lastOutbound),
-    lastInboundAt: iso(lastInbound),
-    lastMeaningfulInteractionAt: iso(lastMeaningful),
-    daysSinceMeaningfulInteraction: elapsed,
-    outboundCount: outboundRecords.length || events.filter(e => e.direction === "outbound").length,
-    followUpCount: Math.max(0, lead.followUpCount || 0),
-    auditDelivered: ["Audit Delivered", "Value Given", "Discovery Call Booked", "Discovery Call Done", "Proposal Sent", "Closed"].includes(lead.status),
-    meetingBooked: !!lead.meetingScheduledAt || ["Discovery Call Booked", "Discovery Call Done", "Proposal Sent", "Closed"].includes(lead.status),
-    proposalSent: ["Proposal Sent", "Closed"].includes(lead.status),
-    commitments,
-    events,
-    notes: lead.harryMemory?.notes || [],
+    relationship, underlyingRelationship, temporalStatus: temporal(elapsed),
+    firstContactAt: iso(firstContact), lastOutboundAt: iso(lastOutbound), lastInboundAt: iso(lastInbound),
+    lastMeaningfulInteractionAt: lastMeaningfulIso, daysSinceMeaningfulInteraction: elapsed,
+    outboundCount: sentCount, followUpCount: Math.max(0, lead.followUpCount || 0),
+    auditDelivered, meetingBooked, proposalSent, commitments, events: eventsForSummary, rollingSummary: summary, notes,
   };
 }
 
-/** Compact, source-aware memory injected into the single shared AI context. */
+/** Compact, source-aware memory injected into the one shared OS1 AI context. */
 export function buildHarryMemoryContext(lead: Lead, now = new Date()): string {
   const m = buildHarryMemory(lead, now);
   const eventLines = m.events.slice(-40).map(e =>
     `[${e.at} | ${e.direction} | source:${e.id}] ${e.label}: ${e.text}`
   );
   const noteLines = m.notes.map(n =>
-    `[${n.evidence} | ${n.category} | source:${n.source} | ${n.createdAt}] ${n.content}`
+    `[${n.evidence} | ${n.category} | status:${n.status || "INFO"} | source:${n.source}${n.sourceRecordId ? `#${n.sourceRecordId}` : ""} | ${n.createdAt}] ${n.content}`
   );
   const commitmentLines = m.commitments.map(c =>
-    `[REASONABLE_OBSERVATION | source:${c.sourceId} | ${c.at}] Possible promise: ${c.text}`
+    `[REASONABLE_OBSERVATION | source:${c.sourceId} | ${c.at}] Possible promise (fulfilment not established): ${c.text}`
   );
   return `=== HARRY PERSISTENT PROSPECT MEMORY (derived from saved OS1 CRM records) ===
 Relationship: ${m.relationship}
+Underlying relationship before dormancy/override: ${m.underlyingRelationship}
 Elapsed-time classification: ${m.temporalStatus}
 First recorded contact evidence: ${m.firstContactAt || "UNKNOWN"}
 Last outbound: ${m.lastOutboundAt || "UNKNOWN"}
@@ -149,18 +181,21 @@ Audit delivered according to CRM stage: ${m.auditDelivered ? "YES" : "NO / NOT E
 Meeting booked according to CRM: ${m.meetingBooked ? "YES" : "NO"}
 Proposal sent according to CRM stage: ${m.proposalSent ? "YES" : "NO / NOT ESTABLISHED"}
 
+ROLLING RELATIONSHIP SUMMARY (derived at retrieval; source records remain authoritative):
+${m.rollingSummary.map(line => `- ${line}`).join("\n")}
+
 POSSIBLE COMMITMENTS (observations only; verify before claiming fulfilled/outstanding):
 ${commitmentLines.length ? commitmentLines.join("\n") : "None detected from explicit outbound wording."}
 
 FOUNDER-RECORDED MEMORY:
 ${noteLines.length ? noteLines.join("\n") : "No additional founder memory notes recorded."}
 
-CHRONOLOGICAL MESSAGE EVIDENCE (timestamps and source IDs are authoritative):
+CHRONOLOGICAL MESSAGE EVIDENCE (timestamps and source IDs are authoritative; latest 40 shown):
 ${eventLines.length ? eventLines.join("\n") : "No timestamped thread events found."}
 
 MANDATORY MEMORY RULES:
 - Treat the original CRM conversation and message records as the source of truth.
-- Relationship classification is not reset to COLD merely because a lead is old or silent.
+- Relationship classification is not reset to COLD merely because a lead is old or silent; previously engaged inactive relationships become DORMANT, retaining their underlying relationship classification.
 - A long time gap must be acknowledged naturally when relevant; never call old contact recent.
 - Do not claim a deliverable or promise is outstanding merely because it appears in an old message. Verify subsequent events and CRM stage.
 - Possible commitments above are observations, not proof of non-delivery.
