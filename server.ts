@@ -2965,7 +2965,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
       "6. End with a decisive insight, not a question, sales CTA, audit offer, DM invitation or engagement bait.\n" +
       "7. Make the headline, thesis, business implication and practical takeaway unmistakable.\n" +
       "ANTI-REPETITION MEMORY — do not reuse prior theses, framing, examples, opening devices or conclusions: " + JSON.stringify(editorialHistory) + "\n" +
-      (contentType === "article" ? "Return only a long-form LinkedIn article of 600–900 words, with a strong headline, structured subheadings, detailed analysis and actionable recommendations. This is a manual-publishing article, not a feed post. No invented citations or numerical claims." : "Return only a LinkedIn feed post of 150–250 words and no more than 2,700 characters. Use readable paragraph spacing. No invented citations or numerical claims.")\\n" +
+      (contentType === "article" ? "Return only a long-form LinkedIn article of 600–900 words, with a strong headline, structured subheadings, detailed analysis and actionable recommendations. This is a manual-publishing article, not a feed post. No invented citations or numerical claims." : "Return only a LinkedIn feed post of 150–250 words and no more than 2,700 characters. Use readable paragraph spacing. No invented citations or numerical claims.") + "\n" +
       "ACTIVE LINKEDIN WRITER CONFIGURATION: " + await getActiveAgentInstructions("linkedin_writer");
     const article = (await callGemini(SYSTEM_PROMPT, prompt, GEMINI_MODEL, 3500, 0.7)).trim();
     const articleMetrics = contentType === "article" ? validateGeneratedLinkedInArticle(article) : validateGeneratedLinkedInDraft(article);
@@ -2978,7 +2978,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
       ON CONFLICT (idempotency_key) DO NOTHING
       RETURNING *
     `, [
-      randomUUID(), article, JSON.stringify({ platform: "LinkedIn", contentType: "feed_post", contentType, generationVersion: contentType === "article" ? "DFQLABS_LINKEDIN_ARTICLE_V4" : "DFQLABS_LINKEDIN_FEED_V4", generatedAt: new Date().toISOString(), topic, thesis: article.split(/[.!?]/)[0].slice(0, 320), generatedDate: dateKey, wordCount: article.split(/\s+/).length, characterCount: Array.from(article).length, editorialFramework: "DFQLABS_RESEARCH_EDITOR_V3" }),
+      randomUUID(), article, JSON.stringify({ platform: "LinkedIn", contentType, generationVersion: contentType === "article" ? "DFQLABS_LINKEDIN_ARTICLE_V4" : "DFQLABS_LINKEDIN_FEED_V4", generatedAt: new Date().toISOString(), topic, thesis: article.split(/[.!?]/)[0].slice(0, 320), generatedDate: dateKey, wordCount: article.split(/\s+/).length, characterCount: Array.from(article).length, editorialFramework: "DFQLABS_RESEARCH_EDITOR_V3" }),
       contentType === "article" ? "Long-form LinkedIn article prepared for manual publishing only; it cannot be sent through the feed-post API." : "Thought-leadership feed post built around a single buyer-psychology argument. Review all factual claims before publishing.",
       idempotencyKey,
     ]);
@@ -2986,7 +2986,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
       const existing = await db.query("SELECT * FROM agent_queue WHERE idempotency_key=$1", [idempotencyKey]);
       return res.status(409).json({ error: "A LinkedIn feed post for this topic has already been generated today.", item: existing.rows[0] || null });
     }
-    await db.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,$2,(contentType === "article" ? 'linkedin_long_form_article_generated' : 'linkedin_feed_post_generated'),$3,$4::jsonb)", [randomUUID(), actor.userId, saved.rows[0].id, JSON.stringify({ topic })]);
+    await db.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,$2,$3,$4,$5::jsonb)", [randomUUID(), actor.userId, contentType === "article" ? "linkedin_long_form_article_generated" : "linkedin_feed_post_generated", saved.rows[0].id, JSON.stringify({ topic, contentType })]);
     await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer','success',$2,1,0,$3::jsonb)", [randomUUID(), contentType === "article" ? "Generated a long-form LinkedIn article draft for manual publishing." : "Generated a LinkedIn feed post draft for founder review.", JSON.stringify({ topic })]);
     res.json({ ok: true, item: saved.rows[0] });
   } catch (error: any) {
