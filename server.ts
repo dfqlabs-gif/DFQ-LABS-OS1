@@ -924,6 +924,11 @@ async function handleTelegramQueueCallback(callback: any): Promise<void> {
     await client.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,'telegram-founder','queue_item_approved',$2,$3::jsonb)", [randomUUID(), queueId, JSON.stringify({ channel: "telegram", draftHash: expectedHash })]);
     await client.query("COMMIT");
     if (item.action_type === "linkedin_article") {
+      if (item.metadata?.contentType === "article") {
+        await db.query("UPDATE agent_queue SET metadata=metadata || $1::jsonb, updated_at=NOW() WHERE id=$2 AND status='approved'", [JSON.stringify({ manualPublicationRequired: true, manualPublicationApprovedAt: new Date().toISOString() }), queueId]);
+        await managerTelegramReply(chatId, "Approved as a long-form LinkedIn article. It is ready for you to publish manually in LinkedIn. The system will not send it through the feed-post API.");
+        return;
+      }
       try {
         const published = await publishLinkedInArticle(db, queueId);
         await db.query(
@@ -2984,7 +2989,7 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
     ]);
     if (!saved.rowCount) {
       const existing = await db.query("SELECT * FROM agent_queue WHERE idempotency_key=$1", [idempotencyKey]);
-      return res.status(409).json({ error: "A LinkedIn feed post for this topic has already been generated today.", item: existing.rows[0] || null });
+      return res.status(409).json({ error: "A LinkedIn " + contentType + " for this topic has already been generated today.", item: existing.rows[0] || null });
     }
     await db.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,$2,$3,$4,$5::jsonb)", [randomUUID(), actor.userId, contentType === "article" ? "linkedin_long_form_article_generated" : "linkedin_feed_post_generated", saved.rows[0].id, JSON.stringify({ topic, contentType })]);
     await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer','success',$2,1,0,$3::jsonb)", [randomUUID(), contentType === "article" ? "Generated a long-form LinkedIn article draft for manual publishing." : "Generated a LinkedIn feed post draft for founder review.", JSON.stringify({ topic })]);
