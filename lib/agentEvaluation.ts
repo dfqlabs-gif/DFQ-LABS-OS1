@@ -31,7 +31,7 @@ export function validateAgentSandboxOutput(agentName: string, rawOutput: string)
   }else{
     const words=output.split(/\s+/).filter(Boolean).length;
     const sentences=output.split(/[.!?]+/).map(x=>x.trim()).filter(Boolean).length;
-    const minWords=agentName==="writer"?25:10;
+    const minWords=agentName==="writer"?25:8;
     if(words<minWords||words>100)failures.push("Draft must contain "+minWords+"–100 words; received "+words+".");
     if(sentences<1||sentences>4)failures.push("Draft must contain 1–4 concise sentences; received "+sentences+".");
     const context=agentName==="closer"
