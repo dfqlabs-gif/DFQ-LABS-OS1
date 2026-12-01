@@ -49,6 +49,9 @@ export function chooseOutboundMessageType(lead: Lead, requested: string, now = n
   const last = latestOutboundTouch(lead);
   if (!last) return "INTRODUCTION_DM";
   const age = ageDays(last.at, now);
+  const latestConversationEvent = (lead.conversationLog || []).filter((entry: any) => entry?.type === "dm" || entry?.type === "reply").sort((a: any,b: any) => String(a.ts).localeCompare(String(b.ts))).at(-1);
+  const inboundAfterLastOutbound = latestConversationEvent?.direction === "inbound" || (!!lead.prospectLatestResponse && !!lead.lastMeaningfulTouchpoint && new Date(lead.lastMeaningfulTouchpoint).getTime() > new Date(last.at).getTime());
+  if (inboundAfterLastOutbound) return "RESPONSE_DM";
   if (age !== null && age >= 30) return "REACTIVATION_DM";
   if (requested === "INTRODUCTION_DM") return "FOLLOW_UP";
   if (requested === "VALUE_DM" && !lead.awaitingReplySince) return "VALUE_DM";
