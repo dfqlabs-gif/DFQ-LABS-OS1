@@ -1264,7 +1264,7 @@ async function processTelegramEdit(chatId: string, textValue: string): Promise<b
 }
 
 
-async function resetAgentCircuitBreaker(agent: "scout" | "writer" | "closer" | "dispatcher" | "inbox_sync"): Promise<void> {
+async function resetAgentCircuitBreaker(agent: "scout" | "writer" | "outreach_writer" | "linkedin_writer" | "closer" | "dispatcher" | "inbox_sync"): Promise<void> {
   await db.query(
     "INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,$2,'info','Founder manually reset this agent circuit breaker.',0,0,$3::jsonb)",
     [randomUUID(), agent, JSON.stringify({ resetBy: "telegram-founder", resetAt: new Date().toISOString() })],
@@ -1363,6 +1363,54 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       const pending = await db.query("SELECT COUNT(*)::int AS count FROM agent_queue WHERE status='pending_approval' AND action_type IN ('outreach_dm','value_dm','follow_up','linkedin_article')");
       const delivered = await sendTelegramPendingApprovals(chatId, 40);
       await reply("Pending founder-review drafts: " + Number(pending.rows[0]?.count || 0) + ". Individual review cards delivered now: " + delivered + ". No item was approved or sent.");
+      return;
+    }
+    if (intent.kind === "scout_approved_drafts") {
+      const candidates = await db.query(`
+        SELECT DISTINCT ON (q.metadata->>'createdLeadId')
+          q.metadata->>'createdLeadId' AS lead_id
+        FROM agent_queue q
+        JOIN leads l ON l.id = q.metadata->>'createdLeadId'
+        WHERE q.action_type='new_lead'
+          AND q.status='completed'
+          AND q.metadata ? 'createdLeadId'
+          AND q.reviewed_at >= NOW() - INTERVAL '14 days'
+          AND COALESCE(l.data->>'status','New') = 'New'
+          AND COALESCE(l.data->>'dmText','') = ''
+          AND jsonb_array_length(COALESCE(l.data->'outboundMessages','[]'::jsonb)) = 0
+          AND jsonb_array_length(COALESCE(l.data->'conversationLog','[]'::jsonb)) = 0
+          AND NOT EXISTS (
+            SELECT 1 FROM agent_queue d
+            WHERE d.lead_id = l.id
+              AND d.action_type IN ('outreach_dm','value_dm','follow_up')
+              AND d.status IN ('pending_approval','approved','sending','sent','delivery_unknown')
+          )
+        ORDER BY q.metadata->>'createdLeadId', q.reviewed_at DESC NULLS LAST
+        LIMIT $1
+      `, [Math.min(10, intent.count)]);
+      const leadIds = candidates.rows.map((row: any) => String(row.lead_id)).filter(Boolean);
+      if (!leadIds.length) {
+        await reply("I checked the recently approved Scout records. There are no eligible, untouched leads awaiting a first DM, so I have not generated or resent anything.");
+        return;
+      }
+      const result = await callInternalFounderRoute("/api/agents/generate", {
+        leadIds,
+        actionType: "value_dm",
+        task: "VALUE-FIRST RELATIONSHIP NURTURE — Draft a concise first-touch WhatsApp message for each newly approved Scout lead. Use only the lead's verified company identity, recorded public research, and buyer-psychology observation. Follow DFQLABS' move-don't-pitch approach: give one specific, useful observation and one practical recommendation. Do not pitch, offer an audit, ask permission, invent a page review, or claim a prior conversation. Keep each message natural and suitable for WhatsApp. Skip any lead whose recorded evidence is insufficient.",
+      });
+      const staged = Array.isArray(result?.staged) ? result.staged : [];
+      const ids = staged.map((item: any) => String(item.id)).filter(Boolean);
+      const delivered = ids.length ? await sendTelegramPendingApprovals(chatId, 40, ids) : 0;
+      const skipped = Array.isArray(result?.skipped) ? result.skipped : [];
+      await reply(
+        "Scout-approved lead drafting result\\n" +
+        "Eligible approved leads found: " + leadIds.length + "\\n" +
+        "New DM drafts saved: " + staged.length + "\\n" +
+        "Individual review cards delivered: " + delivered + "\\n" +
+        "Skipped: " + skipped.length +
+        (skipped.length ? "\\n" + skipped.slice(0, 8).map((item: string) => "• " + item).join("\\n") : "") +
+        "\\n\\nNothing was sent. Each draft still requires your approval."
+      );
       return;
     }
     if (intent.kind === "outreach_list") {
@@ -2386,7 +2434,7 @@ app.post("/api/agents/generate", async (req, res) => {
     return res.status(400).json({ error: "Select between 1 and 10 leads." });
   }
   if (!actionMap[actionType]) return res.status(400).json({ error: "Choose outreach_dm, value_dm or follow_up." });
-  const agentName = actionType === "follow_up" ? "closer" : "writer";
+  const agentName = actionType === "follow_up" ? "closer" : "outreach_writer";
   try {
     const cfgResult = await db.query("SELECT * FROM agent_config WHERE id = 1");
     const config = cfgResult.rows[0];
@@ -3177,8 +3225,8 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
   const contentType = req.body?.contentType === "article" ? "article" : "feed_post";
   if (!topic) return res.status(400).json({ error: "Enter an article topic or strategic question." });
   try {
-    const writerCircuitState = await db.query("SELECT status FROM agent_logs WHERE agent_name='writer' ORDER BY created_at DESC LIMIT 1");
-    if (writerCircuitState.rows[0]?.status === "halted_circuit_breaker") return res.status(423).json({ error: "Writer circuit breaker is active. A founder must reset it first." });
+    const writerCircuitState = await db.query("SELECT status FROM agent_logs WHERE agent_name='linkedin_writer' ORDER BY created_at DESC LIMIT 1");
+    if (writerCircuitState.rows[0]?.status === "halted_circuit_breaker") return res.status(423).json({ error: "LinkedIn Writer circuit breaker is active. A founder must reset the LinkedIn Writer first." });
     const configResult = await db.query("SELECT brand_voice, buyer_psychology_pillars FROM agent_config WHERE id=1");
     const config = configResult.rows[0] || {};
     const recentArticles = await db.query("SELECT metadata, draft_content, status, created_at FROM agent_queue WHERE action_type='linkedin_article' ORDER BY created_at DESC LIMIT 20");
@@ -3216,14 +3264,14 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
       return res.status(409).json({ error: "A LinkedIn " + contentType + " for this topic has already been generated today.", item: existing.rows[0] || null });
     }
     await db.query("INSERT INTO agent_audit_log (id, actor_id, action, queue_item_id, details) VALUES ($1,$2,$3,$4,$5::jsonb)", [randomUUID(), actor.userId, contentType === "article" ? "linkedin_long_form_article_generated" : "linkedin_feed_post_generated", saved.rows[0].id, JSON.stringify({ topic, contentType })]);
-    await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer','success',$2,1,0,$3::jsonb)", [randomUUID(), contentType === "article" ? "Generated a long-form LinkedIn article draft for manual publishing." : "Generated a LinkedIn feed post draft for founder review.", JSON.stringify({ topic })]);
+    await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'linkedin_writer','success',$2,1,0,$3::jsonb)", [randomUUID(), contentType === "article" ? "Generated a long-form LinkedIn article draft for manual publishing." : "Generated a LinkedIn feed post draft for founder review.", JSON.stringify({ topic })]);
     res.json({ ok: true, item: saved.rows[0] });
   } catch (error: any) {
     console.error("LinkedIn article generation failed:", String(error?.message || error).slice(0,250));
-    const prior = await db.query("SELECT status, consecutive_failures FROM agent_logs WHERE agent_name='writer' ORDER BY created_at DESC LIMIT 1").catch(() => ({ rows: [] as any[] }));
+    const prior = await db.query("SELECT status, consecutive_failures FROM agent_logs WHERE agent_name='linkedin_writer' ORDER BY created_at DESC LIMIT 1").catch(() => ({ rows: [] as any[] }));
     const failures = prior.rows[0]?.status === "error" ? Number(prior.rows[0].consecutive_failures || 0) + 1 : 1;
     const status = failures >= 2 ? "halted_circuit_breaker" : "error";
-    await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'writer',$2,$3,0,$4,$5::jsonb)", [randomUUID(), status, "LinkedIn article generation failed: " + String(error?.message || "unknown error").slice(0,250), failures, JSON.stringify({ topic })]).catch(() => {});
+    await db.query("INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'linkedin_writer',$2,$3,0,$4,$5::jsonb)", [randomUUID(), status, "LinkedIn article generation failed: " + String(error?.message || "unknown error").slice(0,250), failures, JSON.stringify({ topic })]).catch(() => {});
     res.status(failures >= 2 ? 423 : 500).json({ error: String(error?.message || "Could not generate LinkedIn article.") });
   }
 });

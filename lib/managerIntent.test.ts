@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseManagerIntent } from "./managerIntent.js";
-import { reconnectBackoffMs } from "./whatsappBridge.js";
+import { reconnectBackoffMs, parseWhatsAppClientRevision } from "./whatsappBridge.js";
 
 test("value-first page-gap requests do not invoke Scout", () => {
   assert.deepEqual(parseManagerIntent("Find specific gaps on their page and offer one useful piece of advice"), { kind: "value_nurture", count: 10 });
@@ -58,4 +58,14 @@ test("WhatsApp reconnect backoff grows for flapping connections and caps safely"
   assert.equal(reconnectBackoffMs(4, 0), 40000);
   assert.equal(reconnectBackoffMs(5, 0), 60000);
   assert.equal(reconnectBackoffMs(20, 1499), 61499);
+});
+
+test("approved Scout leads with a request to draft DMs trigger the drafting workflow", () => {
+  assert.deepEqual(parseManagerIntent("I approved the new leads Scout found so you can generate the drafts for said leads"), { kind: "scout_approved_drafts", count: 10 });
+  assert.deepEqual(parseManagerIntent("Generate DMs for the 9 new leads I approved from Scout"), { kind: "scout_approved_drafts", count: 9 });
+});
+
+test("WhatsApp client revision parser accepts sw.js revision and rejects missing data", () => {
+  assert.deepEqual(parseWhatsAppClientRevision('self.__d={"client_revision": 123456789}'), [2, 3000, 123456789]);
+  assert.equal(parseWhatsAppClientRevision("no client revision here"), null);
 });

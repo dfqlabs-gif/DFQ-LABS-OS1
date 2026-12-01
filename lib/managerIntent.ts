@@ -3,6 +3,7 @@ export type ManagerIntent =
   | { kind: "follow_up"; count: number; useLastSuggestedCohort?: boolean }
   | { kind: "review_queue" }
   | { kind: "outreach_list" }
+  | { kind: "scout_approved_drafts"; count: number }
   | { kind: "ambiguous_approval" }
   | { kind: "scout"; city?: string }
   | { kind: "linkedin"; topic?: string }
@@ -21,6 +22,12 @@ export function parseManagerIntent(input: string): ManagerIntent {
   if (/^(?:approved|approve|yes|go ahead|proceed|looks good|ship it)[.!\\s]*$/i.test(message)) return { kind: "ambiguous_approval" };
   const reset = message.match(/^\/reset(?:@\w+)?\s+(scout|writer|closer|dispatcher|inbox_sync)$/i);
   if (reset) return { kind: "reset", agent: reset[1].toLowerCase() as any };
+  if (/\b(?:approved|accepted|cleared)\b.{0,100}\b(?:new )?leads?\b/i.test(message) &&
+      /\b(?:drafts?|dms?|messages)\b/i.test(message) &&
+      /\b(?:scout|new leads|said leads|those leads|approved leads)\b/i.test(message)) {
+    return { kind: "scout_approved_drafts", count: requestedCount(message) };
+  }
+
   if (/^\/scout(?:@\w+)?(?:\s+(.+))?$/i.test(message) ||
       /\b(?:scout for new leads|find new leads|discover new prospects|source new prospects|prospect for new companies)\b/i.test(message)) {
     const city = message.match(/\b(Abuja|Lagos|Port Harcourt|Delta State|Edo State)\b/i)?.[0];

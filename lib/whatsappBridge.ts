@@ -105,6 +105,34 @@ export function reconnectBackoffMs(attempt: number, jitterMs = 0): number {
   return baseDelay + Math.max(0, Math.min(1_499, Math.floor(jitterMs)));
 }
 
+/** Extract the live WhatsApp Web client revision from web.whatsapp.com/sw.js. */
+export function parseWhatsAppClientRevision(script: string): [number, number, number] | null {
+  const match = String(script || "").match(/["']?client_revision["']?\\s*:\\s*(\\d+)/i);
+  const revision = Number(match?.[1] || 0);
+  return Number.isSafeInteger(revision) && revision > 0 ? [2, 3000, revision] : null;
+}
+
+async function resolveWhatsAppWebVersion(): Promise<[number, number, number] | undefined> {
+  try {
+    const response = await fetch("https://web.whatsapp.com/sw.js", {
+      method: "GET",
+      headers: {
+        "sec-fetch-site": "none",
+        "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error("WhatsApp Web returned HTTP " + response.status);
+    const revision = parseWhatsAppClientRevision(await response.text());
+    if (!revision) throw new Error("WhatsApp Web client revision was not present in sw.js");
+    console.info("WhatsApp Web client revision negotiated:", revision.join("."));
+    return revision;
+  } catch (error: any) {
+    console.warn("Could not negotiate the latest WhatsApp Web revision; using Baileys default:", String(error?.message || error).slice(0, 180));
+    return undefined;
+  }
+}
+
 export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   let socket: any = null;
   let qrDataUrl: string | null = null;
@@ -248,7 +276,9 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
     await updateSettings({ enabled: true, status: "connecting", last_error: null });
     const auth = await loadAuthState();
     const { makeWASocket, DisconnectReason } = await getBaileysModule();
+    const negotiatedVersion = await resolveWhatsAppWebVersion();
     const nextSocket = makeWASocket({
+      ...(negotiatedVersion ? { version: negotiatedVersion } : {}),
       auth: auth.state,
       printQRInTerminal: false,
       syncFullHistory: false,
