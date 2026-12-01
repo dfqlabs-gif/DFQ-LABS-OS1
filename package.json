@@ -10,7 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts lib/*.test.ts",
-    "prebuild": "npm audit fix && npm run audit:report && node scripts/print-lockfile.mjs && npm test",
+    "prebuild": "npm install express@^4.22.3 --save && npm audit fix && npm run audit:report && node scripts/print-lockfile.mjs && npm test",
     "postinstall": "node scripts/patch-baileys-405.js",
     "audit:report": "node scripts/security-audit-report.mjs"
   },
