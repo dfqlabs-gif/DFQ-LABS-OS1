@@ -1403,13 +1403,13 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       const delivered = ids.length ? await sendTelegramPendingApprovals(chatId, 40, ids) : 0;
       const skipped = Array.isArray(result?.skipped) ? result.skipped : [];
       await reply(
-        "Scout-approved lead drafting result\\n" +
-        "Eligible approved leads found: " + leadIds.length + "\\n" +
-        "New DM drafts saved: " + staged.length + "\\n" +
-        "Individual review cards delivered: " + delivered + "\\n" +
+        "Scout-approved lead drafting result\n" +
+        "Eligible approved leads found: " + leadIds.length + "\n" +
+        "New DM drafts saved: " + staged.length + "\n" +
+        "Individual review cards delivered: " + delivered + "\n" +
         "Skipped: " + skipped.length +
-        (skipped.length ? "\\n" + skipped.slice(0, 8).map((item: string) => "• " + item).join("\\n") : "") +
-        "\\n\\nNothing was sent. Each draft still requires your approval."
+        (skipped.length ? "\n" + skipped.slice(0, 8).map((item: string) => "• " + item).join("\n") : "") +
+        "\n\nNothing was sent. Each draft still requires your approval."
       );
       return;
     }
@@ -2534,7 +2534,14 @@ app.post("/api/agents/generate", async (req, res) => {
         const policy = validateOutboundPolicy(draft, { messageType: effectiveMessageType, actionType, explicitProspectRequest: !!explicitRequest, prospectRequestEvidence: explicitRequest, breakdownOfferAllowed });
         if (!policy.allowed) { skipped.push((lead.company || lead.name || leadId) + ": outbound policy blocked the draft — " + policy.reason); continue; }
         if (typeof task === "string" && task.startsWith("VALUE-FIRST RELATIONSHIP NURTURE")) {
-          const quality = validateValueDmDraft(draft, task, String(lead.company || lead.name || ""));
+          const qualityEvidence = [
+            task,
+            lead.notes || "",
+            (lead as any).researchProfile?.summary || "",
+            (lead as any).researchProfile?.evidenceSummary || "",
+            (lead as any).researchProfile?.buyerPsychologyObservation || "",
+          ].filter(Boolean).join("\\n");
+          const quality = validateValueDmDraft(draft, qualityEvidence, String(lead.company || lead.name || ""));
           if (!quality.valid) {
             skipped.push((lead.company || lead.name || leadId) + ": value-DM quality gate rejected draft — " + quality.reason);
             continue;
