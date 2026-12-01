@@ -1515,7 +1515,7 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
     // Never let the conversational LLM improvise an execution result when a
     // command-like request did not match a verified workflow. This prevents
     // confident promises that no agent or queue action has actually performed.
-    if (/\\b(?:draft|generate|create|prepare|write|publish|send|dispatch|approve)\\b/i.test(message)) {
+    if (/\b(?:draft|generate|create|prepare|write|publish|send|dispatch|approve)\b/i.test(message)) {
       await reply("I have not performed that action. The request did not match a verified OS1 workflow, so nothing was generated, approved, published or sent. Use a specific command such as “Draft a LinkedIn post”, “Generate DMs for the approved Scout leads”, or “Show pending drafts”, then approve each exact review card.");
       return;
     }
