@@ -30,7 +30,6 @@ export function parseManagerIntent(input: string): ManagerIntent {
       /\b(?:scout|new leads|said leads|those leads|approved leads)\b/i.test(message)) {
     return { kind: "scout_approved_drafts", count: requestedCount(message) };
   }
-  }
 
   if (/^\/scout(?:@\w+)?(?:\s+(.+))?$/i.test(message) ||
       /\b(?:scout for new leads|find new leads|discover new prospects|source new prospects|prospect for new companies)\b/i.test(message)) {
