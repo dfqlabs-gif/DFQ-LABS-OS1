@@ -164,18 +164,33 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   };
 
   const loadAuthState = async () => {
-    const credsResult = await db.query("SELECT ciphertext, iv, auth_tag FROM agent_whatsapp_auth_state WHERE state_key='creds'");
     const { initAuthCreds } = await getBaileysModule();
-    const creds = credsResult.rows[0] ? decrypt<any>(credsResult.rows[0]) : initAuthCreds();
+    const readRows = async () => db.query(
+      "SELECT state_key, ciphertext, iv, auth_tag FROM agent_whatsapp_auth_state ORDER BY state_key"
+    );
+    let rows = (await readRows()).rows;
+    let decrypted = new Map<string, unknown>();
+    try {
+      for (const row of rows) decrypted.set(row.state_key, decrypt(row));
+    } catch (error: any) {
+      // Staging credentials are disposable test state. If the staging key was
+      // rotated or an earlier test left ciphertext from another key, discard
+      // only the WhatsApp auth rows and require a fresh QR pairing. Never do
+      // this automatically in production, where credentials may be valuable.
+      if (process.env.OS1_STAGING_SAFE_MODE !== "true") throw error;
+      console.warn("Staging WhatsApp auth ciphertext could not be authenticated; clearing only staging WhatsApp auth state for fresh pairing.");
+      await clearAuthState();
+      rows = [];
+      decrypted = new Map<string, unknown>();
+    }
+    const creds = decrypted.has("creds") ? decrypted.get("creds") : initAuthCreds();
     const keys = {
       get: async (type: string, ids: string[]) => {
         if (!ids.length) return {};
-        const stateKeys = ids.map(id => `${type}:${id}`);
-        const result = await db.query("SELECT state_key, ciphertext, iv, auth_tag FROM agent_whatsapp_auth_state WHERE state_key = ANY($1::text[])", [stateKeys]);
         const values: Record<string, unknown> = {};
-        for (const row of result.rows) {
-          const id = row.state_key.slice(type.length + 1);
-          values[id] = decrypt(row);
+        for (const id of ids) {
+          const stateKey = `${type}:${id}`;
+          if (decrypted.has(stateKey)) values[id] = decrypted.get(stateKey);
         }
         return values;
       },
@@ -185,8 +200,10 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
             const stateKey = `${type}:${id}`;
             if (value === null || value === undefined) {
               await db.query("DELETE FROM agent_whatsapp_auth_state WHERE state_key=$1", [stateKey]);
+              decrypted.delete(stateKey);
             } else {
               await saveEncrypted(stateKey, value);
+              decrypted.set(stateKey, value);
             }
           }
         }
