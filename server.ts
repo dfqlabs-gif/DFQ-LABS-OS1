@@ -1594,7 +1594,7 @@ app.post("/api/internal/manager-schedule", async (req, res) => {
   }
 
   const jobName = req.body?.jobName as ManagerReportJob | undefined;
-  if (jobName !== "manager_morning_briefing" && jobName !== "manager_evening_report") {
+  if (!["manager_morning_briefing", "manager_evening_report", "manager_weekly_report", "manager_monthly_report"].includes(String(jobName))) {
     return res.status(400).json({ error: "Unsupported manager report job." });
   }
   if (!telegramConfig) return res.status(503).json({ error: "Telegram delivery is not configured." });
@@ -1605,9 +1605,7 @@ app.post("/api/internal/manager-schedule", async (req, res) => {
   try {
     await maybeSendManagerScheduledReport(
       jobName,
-      jobName === "manager_morning_briefing"
-        ? "DFQLABS OS1 — MORNING OPERATING BRIEFING"
-        : "DFQLABS OS1 — EVENING EXECUTIVE REPORT",
+      managerReportHeading(jobName),
     );
     const local = lagosDateTimeParts();
     const scheduledDate = local.year + "-" + local.month + "-" + local.day;
@@ -1714,7 +1712,11 @@ async function maybeSendManagerScheduledReport(
     );
 
     try {
-      const report = jobName === "manager_morning_briefing" ? await buildManagerMorningBriefing(db) : await buildManagerDailyReport(db);
+      const report = jobName === "manager_morning_briefing"
+        ? await buildManagerMorningBriefing(db)
+        : jobName === "manager_evening_report"
+          ? await buildManagerDailyReport(db)
+          : await buildManagerPeriodReport(db, jobName === "manager_weekly_report" ? "weekly" : "monthly");
       const reportBody = report.replace(/^DFQLABS OS1 — (?:DAILY EXECUTIVE REPORT|MORNING OPERATING BRIEFING)\n/, "");
       await sendTelegramMessage(telegramConfig, telegramConfig.allowedChatId, heading + "\n\n" + reportBody);
       await client.query(
@@ -1749,6 +1751,13 @@ async function maybeSendManagerScheduledReport(
   }
 }
 
+function managerReportHeading(jobName: ManagerReportJob): string {
+  if (jobName === "manager_morning_briefing") return "DFQLABS OS1 — MORNING OPERATING BRIEFING";
+  if (jobName === "manager_evening_report") return "DFQLABS OS1 — EVENING EXECUTIVE REPORT";
+  if (jobName === "manager_weekly_report") return "DFQLABS OS1 — WEEKLY OPERATING REPORT";
+  return "DFQLABS OS1 — MONTHLY OPERATING REPORT";
+}
+
 async function maybeSendManagerMorningBriefing(): Promise<void> {
   await maybeSendManagerScheduledReport(
     "manager_morning_briefing",
@@ -1761,6 +1770,14 @@ async function maybeSendManagerDailyReport(): Promise<void> {
     "manager_evening_report",
     "DFQLABS OS1 — EVENING EXECUTIVE REPORT",
   );
+}
+
+async function maybeSendManagerWeeklyReport(): Promise<void> {
+  await maybeSendManagerScheduledReport("manager_weekly_report", managerReportHeading("manager_weekly_report"));
+}
+
+async function maybeSendManagerMonthlyReport(): Promise<void> {
+  await maybeSendManagerScheduledReport("manager_monthly_report", managerReportHeading("manager_monthly_report"));
 }
 
 
@@ -3233,6 +3250,8 @@ function startAgentScheduler(): void {
     runDailyCloserIfDue().catch(error => console.error("Closer schedule failed:", error));
     maybeSendManagerMorningBriefing().catch(error => console.error("Manager morning briefing schedule failed:", error));
     maybeSendManagerDailyReport().catch(error => console.error("Manager evening report schedule failed:", error));
+    maybeSendManagerWeeklyReport().catch(error => console.error("Manager weekly report schedule failed:", error));
+    maybeSendManagerMonthlyReport().catch(error => console.error("Manager monthly report schedule failed:", error));
   };
   const timer = setInterval(runAllScheduledJobs, 60_000);
   timer.unref?.();
