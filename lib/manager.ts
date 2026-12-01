@@ -193,3 +193,80 @@ export async function buildManagerMorningBriefing(db: Pool): Promise<string> {
     "Today's priorities: review pending approvals, verify failed or uncertain deliveries against WhatsApp and CRM history, then progress qualified conversations. No drafts or attempted sends are counted as completed outreach.",
   ].join("\n");
 }
+
+export type ManagerPeriod = "weekly" | "monthly";
+
+export async function buildManagerPeriodReport(db: Pool, period: ManagerPeriod): Promise<string> {
+  const interval = period === "weekly" ? "week" : "month";
+  const bounds = `(date_trunc('${interval}', NOW() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos')`;
+  const nextBounds = `(${bounds} + INTERVAL '1 ${interval}')`;
+  const [queue, leads, learning, prospecting, currentPipeline] = await Promise.all([
+    db.query(`SELECT
+      COUNT(*) FILTER (WHERE status='sent')::int AS confirmed_sends,
+      COUNT(DISTINCT lead_id) FILTER (WHERE status='sent' AND action_type IN ('outreach_dm','value_dm','follow_up') AND COALESCE(metadata->>'messageType','') <> 'RESPONSE_DM' AND lead_id IS NOT NULL)::int AS unique_prospects,
+      COUNT(*) FILTER (WHERE status='sent' AND action_type='outreach_dm')::int AS first_touch,
+      COUNT(*) FILTER (WHERE status='sent' AND action_type='value_dm')::int AS value_dms,
+      COUNT(*) FILTER (WHERE status='sent' AND action_type='follow_up' AND COALESCE(metadata->>'messageType','') <> 'RESPONSE_DM')::int AS follow_ups,
+      COUNT(*) FILTER (WHERE status='sent' AND COALESCE(metadata->>'messageType','')='RESPONSE_DM')::int AS response_messages,
+      COUNT(*) FILTER (WHERE status='failed')::int AS failed
+      FROM agent_queue WHERE sent_at >= ${bounds} AND sent_at < ${nextBounds}`,
+    ),
+    db.query(`SELECT COUNT(*)::int AS new_leads
+      FROM leads
+      WHERE NULLIF(data->>'dateAdded','')::timestamptz >= ${bounds}
+        AND NULLIF(data->>'dateAdded','')::timestamptz < ${nextBounds}`),
+    db.query(`SELECT
+      COUNT(*)::int AS events,
+      COUNT(*) FILTER (WHERE data->>'outcome' IN ('POSITIVE_REPLY','QUESTION','INTERESTED','PRICING_REQUEST','MEETING_REQUEST','MEETING_BOOKED','QUALIFIED','CONVERTED'))::int AS positive,
+      COUNT(*) FILTER (WHERE data->>'outcome'='MEETING_BOOKED')::int AS meetings,
+      COUNT(*) FILTER (WHERE data->>'outcome'='CONVERTED')::int AS conversions
+      FROM sales_learning_events WHERE updated_at >= ${bounds} AND updated_at < ${nextBounds}`),
+    db.query(`SELECT COUNT(*)::int AS events,
+      COUNT(*) FILTER (WHERE outcome='MEETING_BOOKED')::int AS meetings,
+      COUNT(*) FILTER (WHERE outcome='CONVERTED')::int AS conversions
+      FROM prospecting_activity_events WHERE created_at >= ${bounds} AND created_at < ${nextBounds}`),
+    db.query(`SELECT
+      COUNT(*) FILTER (WHERE LOWER(COALESCE(data->>'status','')) IN ('closed','converted','client closed'))::int AS recorded_won,
+      COUNT(*) FILTER (WHERE NULLIF(data->>'offeredToPay','') IS NOT NULL AND LOWER(COALESCE(data->>'status','')) NOT IN ('closed','converted','client closed'))::int AS payment_offers_not_marked_won
+      FROM leads`),
+  ]);
+  const q = queue.rows[0] || {};
+  const l = learning.rows[0] || {};
+  const p = prospecting.rows[0] || {};
+  const pipeline = currentPipeline.rows[0] || {};
+  const label = period === "weekly" ? "THIS WEEK" : "THIS MONTH";
+  const periodLabel = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Lagos",
+    dateStyle: "long",
+  }).format(new Date());
+  return [
+    `DFQLABS OS1 — ${period.toUpperCase()} OPERATING REPORT`,
+    `Report generated: ${periodLabel} (Africa/Lagos)`,
+    "",
+    "CONFIRMED OUTREACH",
+    `• Unique prospects contacted: ${q.unique_prospects || 0}`,
+    `• First-touch DMs: ${q.first_touch || 0}`,
+    `• Value DMs: ${q.value_dms || 0}`,
+    `• Follow-ups: ${q.follow_ups || 0}`,
+    `• Inbound response messages: ${q.response_messages || 0}`,
+    `• Total confirmed queue sends: ${q.confirmed_sends || 0}`,
+    `• Failed queue items: ${q.failed || 0}`,
+    "",
+    "PIPELINE & CONVERSION",
+    `• New CRM leads added in period: ${leads.rows[0]?.new_leads || 0}`,
+    `• Recorded positive learning signals: ${l.positive || 0}`,
+    `• Meetings booked (learning events): ${l.meetings || 0}`,
+    `• Conversions recorded (learning events): ${l.conversions || 0}`,
+    `• Prospecting activity events: ${p.events || 0}`,
+    `• Meetings recorded in prospecting activity: ${p.meetings || 0}`,
+    `• Conversions recorded in prospecting activity: ${p.conversions || 0}`,
+    `• Current CRM records marked won: ${pipeline.recorded_won || 0} (all-time current pipeline, not period-attributed)`,
+    `• Payment offers not marked won: ${pipeline.payment_offers_not_marked_won || 0} (not counted as revenue)`,
+    "",
+    "REVENUE ATTRIBUTION",
+    "• Confirmed revenue: unavailable. The current CRM schema does not contain a structured, verified deal-value / collected-revenue field, so no naira amount or revenue attribution is inferred.",
+    "",
+    "REPORTING RULE",
+    "Only queue records with status SENT and a sent_at timestamp count as confirmed outbound delivery. Drafts, approvals, WhatsApp-opened items, attempts and uncertain deliveries are excluded.",
+  ].join("\\n");
+}
