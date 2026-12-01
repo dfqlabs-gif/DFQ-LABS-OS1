@@ -10,7 +10,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts lib/*.test.ts",
-    "prebuild": "npm run lint && npm test",
+    "prebuild": "npm install @types/react@^19 @types/react-dom@^19 --save && node scripts/check-react-types.mjs && node scripts/print-dependencies.mjs && npm run lint && npm test",
     "postinstall": "node scripts/patch-baileys-405.js"
   },
   "dependencies": {
