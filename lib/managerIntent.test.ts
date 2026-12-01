@@ -17,3 +17,25 @@ test("follow-up intent remains distinct", () => {
 test("founder can reset a named agent breaker", () => {
   assert.deepEqual(parseManagerIntent("/reset writer"), { kind: "reset", agent: "writer" });
 });
+
+test("draft follow-up requests are routed to the follow-up workflow", () => {
+  assert.deepEqual(parseManagerIntent("Let's craft some follow ups for these ones"), { kind: "follow_up", count: 10 });
+  assert.deepEqual(parseManagerIntent("Draft the DMs for approval"), { kind: "follow_up", count: 10 });
+});
+
+test("stalled pipeline value-DM request preserves requested count", () => {
+  assert.deepEqual(parseManagerIntent("Find 5 leads in our pipeline that has been stalled and generate high converting value dms"), { kind: "value_nurture", count: 5 });
+});
+
+test("review queue requests are routed without drafting", () => {
+  assert.deepEqual(parseManagerIntent("Show pending drafts for approval"), { kind: "review_queue" });
+});
+
+test("ambiguous text approval never authorizes an item", () => {
+  assert.deepEqual(parseManagerIntent("Approved"), { kind: "ambiguous_approval" });
+  assert.deepEqual(parseManagerIntent("Go ahead"), { kind: "ambiguous_approval" });
+});
+
+test("spaced LinkedIn wording is routed to the LinkedIn writer", () => {
+  assert.deepEqual(parseManagerIntent("Draft the linked in post for today"), { kind: "linkedin", topic: undefined });
+});

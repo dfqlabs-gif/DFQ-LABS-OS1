@@ -866,9 +866,12 @@ function telegramDraftHash(content: string): string {
   return createHash("sha256").update(content || "").digest("hex").slice(0, 16);
 }
 
-async function sendTelegramPendingApprovals(chatId: string, limit = 8): Promise<number> {
+async function sendTelegramPendingApprovals(chatId: string, limit = 8, queueIds?: string[]): Promise<number> {
   if (!telegramConfig) return 0;
-  const result = await db.query("SELECT q.id, q.action_type, q.metadata, q.draft_content, q.reasoning, COALESCE(l.data->>'name','') AS lead_name, COALESCE(l.data->>'company','') AS lead_company, COALESCE(l.data->>'phone',l.data->>'whatsapp','') AS lead_phone FROM agent_queue q LEFT JOIN leads l ON l.id=q.lead_id WHERE q.status='pending_approval' AND q.action_type IN ('outreach_dm','value_dm','follow_up','linkedin_article') ORDER BY q.created_at ASC LIMIT $1", [Math.max(1, Math.min(40, limit))]);
+  // An empty ID list means this run created nothing; never fall back to sending
+  // unrelated older cards. This keeps approvals scoped to the exact task.
+  if (queueIds && queueIds.length === 0) return 0;
+  const result = await db.query("SELECT q.id, q.action_type, q.metadata, q.draft_content, q.reasoning, COALESCE(l.data->>'name','') AS lead_name, COALESCE(l.data->>'company','') AS lead_company, COALESCE(l.data->>'phone',l.data->>'whatsapp','') AS lead_phone FROM agent_queue q LEFT JOIN leads l ON l.id=q.lead_id WHERE q.status='pending_approval' AND q.action_type IN ('outreach_dm','value_dm','follow_up','linkedin_article') AND ($2::uuid[] IS NULL OR q.id=ANY($2::uuid[])) ORDER BY q.created_at ASC LIMIT $1", [Math.max(1, Math.min(40, limit)), queueIds || null]);
   // Review cards are action cards, not conversational replies; do not prepend a greeting.
   for (const row of result.rows) {
     const rawDraft = String(row.draft_content || "");
@@ -1303,27 +1306,45 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       await reply("Reset complete. " + intent.agent + " is cleared for new work. Existing CRM records and queued drafts were not changed.");
       return;
     }
-    if (intent.kind === "value_nurture") {
-      const runStartedAt = new Date().toISOString();
-      await reply("Understood. I’m preparing " + intent.count + " value-first relationship messages. Each must contain one specific, evidence-based observation and one immediately useful recommendation—no audit offer, permission ask, pitch or CTA. Prospects without sufficient evidence will be skipped.");
-      const batchSummary = await runManagerNurtureBatch(undefined, intent.count, false, true);
-      await reply(batchSummary);
-      const newDrafts = await db.query("SELECT COUNT(*)::int AS count FROM agent_queue WHERE action_type='value_dm' AND status='pending_approval' AND created_at >= $1::timestamptz", [runStartedAt]);
+    if (intent.kind === "ambiguous_approval") {
+      await reply("I won't infer which draft you mean from a general “Approved” or “Go ahead”. Nothing has been approved, queued for dispatch, or sent from that text. Please use Approve or Reject on the individual draft card; each button is tied to that exact draft version.");
+      const pending = await db.query("SELECT COUNT(*)::int AS count FROM agent_queue WHERE status='pending_approval' AND action_type IN ('outreach_dm','value_dm','follow_up','linkedin_article')");
+      if (Number(pending.rows[0]?.count || 0) > 0) await sendTelegramPendingApprovals(chatId, 40);
+      return;
+    }
+    if (intent.kind === "review_queue") {
+      const pending = await db.query("SELECT COUNT(*)::int AS count FROM agent_queue WHERE status='pending_approval' AND action_type IN ('outreach_dm','value_dm','follow_up','linkedin_article')");
       const delivered = await sendTelegramPendingApprovals(chatId, 40);
-      await reply("Review cards submitted: " + delivered + ". Newly generated in this run: " + Number(newDrafts.rows[0]?.count || 0) + ". Cards may also include older pending drafts. Nothing was sent; founder approval is still required.");
+      await reply("Pending founder-review drafts: " + Number(pending.rows[0]?.count || 0) + ". Individual review cards delivered now: " + delivered + ". No item was approved or sent.");
+      return;
+    }
+    if (intent.kind === "value_nurture" || intent.kind === "follow_up") {
+      const isValueFirst = intent.kind === "value_nurture";
+      const runStartedAt = new Date().toISOString();
+      await reply(isValueFirst
+        ? "Understood. I’m preparing " + intent.count + " value-first relationship messages. Each must contain one evidence-based observation and one useful recommendation—no audit offer, permission ask, pitch or CTA. Prospects without sufficient evidence will be skipped."
+        : "Understood. I’m preparing up to " + intent.count + " follow-ups from the actual CRM pipeline and conversation history. I will not invent previous exchanges, prospect replies, company observations or deliverables. Every draft remains subject to individual founder approval.");
+      const batchSummary = await runManagerNurtureBatch(undefined, intent.count, false, isValueFirst);
+      await reply(batchSummary);
+      const actionType = isValueFirst ? "value_dm" : "follow_up";
+      const newDraftRows = await db.query("SELECT id FROM agent_queue WHERE action_type=$1 AND status='pending_approval' AND created_at >= $2::timestamptz ORDER BY created_at ASC LIMIT 40", [actionType, runStartedAt]);
+      const newIds = newDraftRows.rows.map((row: any) => String(row.id));
+      const delivered = await sendTelegramPendingApprovals(chatId, 40, newIds);
+      await reply("New drafts saved in this run: " + newIds.length + ". Individual review cards delivered: " + delivered + ". Existing older drafts were not mixed into this batch. Nothing was sent; founder approval is still required.");
       return;
     }
     if (intent.kind === "scout") {
       const city = intent.city || "Abuja";
       const result = await callInternalFounderRoute("/api/agents/scout", { city, limit: 10 });
-      await reply("Scout completed for " + city + ". " + (result.staged?.length || 0) + " verified candidate(s) staged; " + (result.skipped?.length || 0) + " skipped. New leads await founder review.");
-      await sendTelegramPendingApprovals(chatId, 8);
+      await reply("Scout completed for " + city + ". " + (result.staged?.length || 0) + " candidate(s) staged; " + (result.skipped?.length || 0) + " skipped. New-lead candidates await individual review in the AI Review Queue. Existing DM approvals were not resent.");
       return;
     }
     if (intent.kind === "linkedin") {
-      await callInternalFounderRoute("/api/agents/linkedin-article", { topic: intent.topic || "A practical buyer-psychology insight for Nigerian real-estate brands" });
+      const result = await callInternalFounderRoute("/api/agents/linkedin-article", { topic: intent.topic || "A practical buyer-psychology insight for Nigerian real-estate brands" });
       await reply("The Writer has prepared a LinkedIn draft for founder review. Nothing has been published.");
-      await sendTelegramPendingApprovals(chatId, 8);
+      const queueId = result?.item?.id ? String(result.item.id) : "";
+      const delivered = queueId ? await sendTelegramPendingApprovals(chatId, 1, [queueId]) : 0;
+      if (!delivered) await reply("I could not deliver a new individual review card for this LinkedIn draft. Open the AI Review Queue and review the LinkedIn item there. No other drafts were resent.");
       return;
     }
     if (intent.kind === "status") {
@@ -1339,9 +1360,11 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
     if (linkedinCommand) {
       const contentType = linkedinCommand.contentType;
       const topic = linkedinCommand.topic;
-      await callInternalFounderRoute("/api/agents/linkedin-article", { topic: topic || "A practical buyer-psychology insight for Nigerian real-estate brands", contentType });
+      const result = await callInternalFounderRoute("/api/agents/linkedin-article", { topic: topic || "A practical buyer-psychology insight for Nigerian real-estate brands", contentType });
       await reply(contentType === "article" ? "The Writer has prepared a long-form LinkedIn article (600–900 words) for manual publishing. It will not be published through the feed-post API." : "The Writer has prepared a 150–250 word LinkedIn feed post for your approval. Nothing has been published.");
-      await sendTelegramPendingApprovals(chatId, 8);
+      const queueId = result?.item?.id ? String(result.item.id) : "";
+      const delivered = queueId ? await sendTelegramPendingApprovals(chatId, 1, [queueId]) : 0;
+      if (!delivered) await reply("I could not deliver a new individual review card for this LinkedIn draft. Open the AI Review Queue and review the LinkedIn item there. No other drafts were resent.");
       return;
     }
     if (/^(?:\/status|\/report|status|pipeline|pipeline overview|operational status|daily report|what(?:'s| is) the (?:status|pipeline)|give me (?:the )?(?:status|daily report))\b/i.test(message)) {
