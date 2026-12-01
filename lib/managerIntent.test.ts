@@ -19,7 +19,7 @@ test("founder can reset a named agent breaker", () => {
 });
 
 test("draft follow-up requests are routed to the follow-up workflow", () => {
-  assert.deepEqual(parseManagerIntent("Let's craft some follow ups for these ones"), { kind: "follow_up", count: 10 });
+  assert.deepEqual(parseManagerIntent("Let's craft some follow ups for these ones"), { kind: "follow_up", count: 10, useLastSuggestedCohort: true });
   assert.deepEqual(parseManagerIntent("Draft the DMs for approval"), { kind: "follow_up", count: 10 });
 });
 
@@ -41,10 +41,11 @@ test("spaced LinkedIn wording is routed to the LinkedIn writer", () => {
 });
 
 
+test("suggested outreach list requests route deterministically", () => {
+  assert.deepEqual(parseManagerIntent("Who's on the list to reach out to this morning"), { kind: "outreach_list" });
+  assert.deepEqual(parseManagerIntent("Who should we follow up with"), { kind: "outreach_list" });
+});
 test("follow-up requests referring to suggested leads reuse the last suggested cohort", () => {
   assert.deepEqual(parseManagerIntent("Draft the 4 follow ups for these leads you suggested"), { kind: "follow_up", count: 4, useLastSuggestedCohort: true });
   assert.deepEqual(parseManagerIntent("Draft the follow ups for the above leads"), { kind: "follow_up", count: 10, useLastSuggestedCohort: true });
-});
-test("morning outreach list request is deterministic", () => {
-  assert.deepEqual(parseManagerIntent("Who's on the list to reach out to this morning"), { kind: "outreach_list" });
 });

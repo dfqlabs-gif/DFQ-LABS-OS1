@@ -657,13 +657,24 @@ async function getSuggestedFollowUpLeads(limit = 4): Promise<Lead[]> {
     if (["Closed","Lost","Booked","Meeting Scheduled","Converted","Not Interested","DNC"].includes(lead.status) || lead.meetingScheduledAt) return false;
     const inboundEvents = (lead.conversationLog || []).filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply");
     const inbound = [lead.prospectInitialResponse, lead.prospectLatestResponse, ...inboundEvents.map((entry: any) => entry.text || "")].join(" ");
-    if (containsExplicitOptOut([inbound]) || lead.prospectLatestResponse) return false;
+    if (containsExplicitOptOut([inbound])) return false;
+
+    // A follow-up cohort must represent an existing relationship, not a newly imported lead.
+    const priorOutbound = latestOutboundTouch(lead);
+    if (!priorOutbound) return false;
     const thread = (lead.conversationLog || []).filter((entry: any) => entry?.type === "dm" || entry?.type === "reply").sort((a: any,b: any) => String(a.ts).localeCompare(String(b.ts)));
-    if (thread.length && thread[thread.length - 1].direction === "inbound") return false;
-    const lastTouch = lead.lastMeaningfulTouchpoint || lead.lastContacted || lead.dateAdded;
-    const ageDays = lastTouch ? (now - new Date(lastTouch).getTime()) / 86400000 : 999;
-    return Number.isFinite(ageDays) && ageDays >= 3 && Number(lead.followUpCount || 0) < 6;
-  }).sort((a: Lead,b: Lead) => new Date(a.lastMeaningfulTouchpoint || a.lastContacted || a.dateAdded || 0).getTime() - new Date(b.lastMeaningfulTouchpoint || b.lastContacted || b.dateAdded || 0).getTime());
+    const latestEvent = thread[thread.length - 1];
+    const inboundAfterLastSend = latestEvent?.direction === "inbound" ||
+      (!!lead.prospectLatestResponse && !!lead.lastMeaningfulTouchpoint &&
+       new Date(lead.lastMeaningfulTouchpoint).getTime() > new Date(priorOutbound.at).getTime());
+    const ageDays = (now - new Date(priorOutbound.at).getTime()) / 86400000;
+    const dueForFollowUp = inboundAfterLastSend || (Number.isFinite(ageDays) && ageDays >= 3);
+    return dueForFollowUp && Number(lead.followUpCount || 0) < 6;
+  }).sort((a: Lead,b: Lead) => {
+    const aTouch = a.lastMeaningfulTouchpoint || latestOutboundTouch(a)?.at || a.lastContacted || a.dateAdded || 0;
+    const bTouch = b.lastMeaningfulTouchpoint || latestOutboundTouch(b)?.at || b.lastContacted || b.dateAdded || 0;
+    return new Date(aTouch).getTime() - new Date(bTouch).getTime();
+  });
   return eligible.slice(0, Math.max(1, Math.min(10, limit)));
 }
 
@@ -699,8 +710,14 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
     const inbound = [lead.prospectInitialResponse, lead.prospectLatestResponse, ...inboundEvents.map((entry: any) => entry.text || "")].join(" ");
     if (containsExplicitOptOut([inbound])) return false;
     if (auditOnly && (lead.prospectLatestResponse || inboundEvents.length)) return false;
-    if (!auditOnly && !valueFirst && lead.prospectLatestResponse) return false;
     const thread = (lead.conversationLog || []).filter((entry: any) => entry?.type === "dm" || entry?.type === "reply").sort((a: any,b: any) => String(a.ts).localeCompare(String(b.ts)));
+    if (selectedLeadIds !== undefined) {
+      // Founder explicitly requested this saved cohort. Replies remain eligible
+      // and are classified as RESPONSE_DM by the outbound policy.
+      if (!latestOutboundTouch(lead)) return false;
+      return Number(lead.followUpCount || 0) < 6;
+    }
+    if (!auditOnly && !valueFirst && lead.prospectLatestResponse) return false;
     if (thread.length && thread[thread.length - 1].direction === "inbound") return false;
     const lastTouch = lead.lastMeaningfulTouchpoint || lead.lastContacted || lead.dateAdded;
     const ageDays = lastTouch ? (now - new Date(lastTouch).getTime()) / 86400000 : 999;
@@ -2687,10 +2704,24 @@ async function reconcileConfirmedDispatches(): Promise<number> {
   return reconciled;
 }
 
+let lastBridgeWaitNoticeAt = 0;
 async function dispatchApprovedQueue(): Promise<void> {
   if (dispatcherBusy) return;
+  // Reconcile an existing WhatsApp receipt even if the socket has since dropped.
+  try { await reconcileConfirmedDispatches(); }
+  catch (error: any) { console.error("Dispatch reconciliation tick failed:", String(error?.message || error).slice(0,240)); }
   const bridgeStatus = await whatsappBridge.status();
-  if (bridgeStatus.status !== "connected") return;
+  if (bridgeStatus.status !== "connected") {
+    const now = Date.now();
+    if (now - lastBridgeWaitNoticeAt >= 300_000) {
+      const pending = await db.query("SELECT COUNT(*)::int AS count FROM agent_queue WHERE status='approved' AND action_type=ANY($1::text[])", [["outreach_dm","value_dm","follow_up"]]).catch(() => ({ rows: [{ count: 0 }] }));
+      if (Number(pending.rows[0]?.count || 0) > 0) {
+        await db.query("INSERT INTO agent_logs(id,agent_name,status,summary,items_processed,consecutive_failures,metadata) VALUES($1,'dispatcher','info',$2,0,0,$3::jsonb)", [randomUUID(), "Approved drafts are retained while WhatsApp reconnects. No send was attempted.", JSON.stringify({ bridgeStatus: bridgeStatus.status, approvedCount: Number(pending.rows[0]?.count || 0), lastError: bridgeStatus.lastError || null })]).catch(() => {});
+      }
+      lastBridgeWaitNoticeAt = now;
+    }
+    return;
+  }
   let dispatcherState = await db.query("SELECT status, summary FROM agent_logs WHERE agent_name='dispatcher' ORDER BY created_at DESC LIMIT 1");
   if (dispatcherState.rows[0]?.status === "halted_circuit_breaker") {
     const transientWhatsAppFailure = /WhatsApp is not connected|connection failure|connection closed|reconnecting/i.test(String(dispatcherState.rows[0]?.summary || ""));
@@ -2850,6 +2881,27 @@ async function dispatchApprovedQueue(): Promise<void> {
     );
   } catch (error: any) {
     if (client) await client.query("ROLLBACK").catch(() => {});
+    if (claimedItem?.id && /WhatsApp is not connected/i.test(String(error?.message || error))) {
+      // sendText's live-socket guard runs before socket.sendMessage, so this is a
+      // confirmed preflight failure: safe to retain the exact approved draft.
+      try {
+        const state = await db.query("SELECT lead_id,metadata,external_message_id FROM agent_queue WHERE id=$1 AND status='sending'", [claimedItem.id]);
+        const row = state.rows[0];
+        if (row && !row.external_message_id) {
+          const leadResult = await db.query("SELECT data FROM leads WHERE id=$1", [row.lead_id]);
+          const lead = leadResult.rows[0]?.data as Lead | undefined;
+          const outboundId = String(row.metadata?.outboundId || "");
+          if (lead && outboundId) {
+            const cleaned = { ...lead, outboundMessages: (lead.outboundMessages || []).filter((entry: any) => entry.id !== outboundId) };
+            await db.query("UPDATE leads SET data=$1::jsonb,updated_at=NOW() WHERE id=$2", [JSON.stringify(cleaned), row.lead_id]);
+          }
+          await db.query("UPDATE agent_queue SET status='approved',error_log='WhatsApp socket unavailable before send. Exact approved draft retained; no message was sent.',updated_at=NOW() WHERE id=$1 AND status='sending' AND external_message_id IS NULL", [claimedItem.id]);
+          await db.query("UPDATE whatsapp_dispatch_state SET next_allowed_at=NOW(),last_result='preflight_not_sent',updated_at=NOW() WHERE id=1 AND last_queue_item_id=$1", [claimedItem.id]);
+          await db.query("INSERT INTO agent_logs(id,agent_name,status,summary,items_processed,consecutive_failures,metadata) VALUES($1,'dispatcher','info',$2,0,0,$3::jsonb)", [randomUUID(), "WhatsApp was disconnected before the send call; exact approved item safely returned to queue.", JSON.stringify({ queueItemId: claimedItem.id })]);
+        }
+      } catch (recoveryError: any) { console.error("Safe WhatsApp preflight recovery failed:", String(recoveryError?.message || recoveryError).slice(0,200)); }
+      return;
+    }
     if (claimedItem?.id) {
       const safeError = String(error?.message || "WhatsApp send failed; delivery outcome may be uncertain.").slice(0, 500);
       await db.query("UPDATE whatsapp_dispatch_state SET next_allowed_at=GREATEST(next_allowed_at,NOW()+($1::int * INTERVAL '1 second')),last_result='uncertain',updated_at=NOW() WHERE id=1 AND last_queue_item_id=$2 AND last_result='attempting'", [WHATSAPP_MIN_INTERVAL_SECONDS, claimedItem.id]).catch(() => {});
