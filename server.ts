@@ -738,7 +738,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
     const lastTouch = lead.lastMeaningfulTouchpoint || lead.lastContacted || lead.dateAdded;
     const ageDays = lastTouch ? (now - new Date(lastTouch).getTime()) / 86400000 : 999;
     return Number.isFinite(ageDays) && ageDays >= 3 && Number(lead.followUpCount || 0) < 6;
-  }).sort((a: Lead, b: Lead) => new Date(a.lastMeaningfulTouchpoint || a.lastContacted || a.dateAdded || 0).getTime() - new Date(b.lastMeaningfulTouchpoint || b.lastContacted || b.dateAdded || 0).getTime()).slice(0, targetName ? 1 : Math.max(1, Math.min(40, requestedCount)));
+  }).sort((a: Lead, b: Lead) => new Date(a.lastMeaningfulTouchpoint || a.lastContacted || a.dateAdded || 0).getTime() - new Date(b.lastMeaningfulTouchpoint || b.lastContacted || b.dateAdded || 0).getTime()).slice(0, targetName ? 1 : Math.max(1, Math.min(10, requestedCount)));
   if (!candidates.length) return targetName
     ? "I found the CRM record, but it is not eligible for a follow-up right now. No changes were made."
     : "I found 0 qualifying leads. No drafts were created. " + (auditOnly ? "No CRM record had verifiable audit-delivery evidence and no subsequent response." : "No leads currently meet the nurture criteria.");
@@ -1489,9 +1489,9 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       const batchSummary = await runManagerNurtureBatch(undefined, intent.count, false, isValueFirst, selectedLeadIds);
       await reply((selectedLeadIds ? "Using the exact " + selectedLeadIds.length + " leads from the saved suggested cohort.\n" : "") + batchSummary);
       const actionType = isValueFirst ? "value_dm" : "follow_up";
-      const newDraftRows = await db.query("SELECT id FROM agent_queue WHERE action_type=$1 AND status='pending_approval' AND created_at >= $2::timestamptz ORDER BY created_at ASC LIMIT 40", [actionType, runStartedAt]);
+      const newDraftRows = await db.query("SELECT id FROM agent_queue WHERE action_type=$1 AND status='pending_approval' AND created_at >= $2::timestamptz ORDER BY created_at ASC LIMIT 10", [actionType, runStartedAt]);
       const newIds = newDraftRows.rows.map((row: any) => String(row.id));
-      const delivered = await sendTelegramPendingApprovals(chatId, 40, newIds);
+      const delivered = await sendTelegramPendingApprovals(chatId, 10, newIds);
       await reply("New drafts saved in this run: " + newIds.length + ". Individual review cards delivered: " + delivered + ". Existing older drafts were not mixed into this batch. Nothing was sent; founder approval is still required.");
       return;
     }
@@ -3165,8 +3165,15 @@ async function runScheduledInternalRoute(
 }
 
 async function runDailyScoutSchedule(): Promise<void> {
-  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Lagos", weekday: "short" }).format(new Date());
-  const city = weekday === "Tue" || weekday === "Fri" ? "Lagos" : weekday === "Wed" || weekday === "Sat" ? "Port Harcourt" : "Abuja";
+  const local = lagosDateTimeParts();
+  const year = Number(local.year);
+  const month = Number(local.month);
+  const day = Number(local.day);
+  const localDate = Date.UTC(year, month - 1, day);
+  const yearStart = Date.UTC(year, 0, 1);
+  const dayOfYear = Math.floor((localDate - yearStart) / 86_400_000);
+  const cities = ["Abuja", "Lagos", "Port Harcourt", "Delta State", "Edo State"];
+  const city = cities[dayOfYear % cities.length];
   await runScheduledInternalRoute("daily_scout", 8, "/api/agents/scout", async () => ({ city, limit: 10 }));
 }
 
@@ -3207,7 +3214,7 @@ async function runLinkedInArticleSchedule(): Promise<void> {
   const recent = await db.query("SELECT metadata FROM agent_queue WHERE action_type='linkedin_article' ORDER BY created_at DESC LIMIT 30");
   const used = new Set(recent.rows.map((row: any) => String(row.metadata?.topic || "").toLowerCase()));
   const topic = topics.find(candidate => !used.has(candidate.toLowerCase())) || topics[Number(local.day) % topics.length];
-  await runScheduledInternalRoute("linkedin_article", 10, "/api/agents/linkedin-article", async () => ({ topic }), ["Mon","Thu"]);
+  await runScheduledInternalRoute("linkedin_article", 10, "/api/agents/linkedin-article", async () => ({ topic }));
 }
 
 function startAgentScheduler(): void {
