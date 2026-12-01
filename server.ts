@@ -1265,13 +1265,16 @@ async function processTelegramEdit(chatId: string, textValue: string): Promise<b
 
 
 async function resetAgentCircuitBreaker(agent: "scout" | "writer" | "outreach_writer" | "linkedin_writer" | "closer" | "dispatcher" | "inbox_sync"): Promise<void> {
+  // "Writer" is the founder-facing name for the outreach_writer used by
+  // /api/agents/generate. Resetting a separate "writer" log never unblocked it.
+  const targetAgent = agent === "writer" ? "outreach_writer" : agent;
   await db.query(
     "INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,$2,'info','Founder manually reset this agent circuit breaker.',0,0,$3::jsonb)",
-    [randomUUID(), agent, JSON.stringify({ resetBy: "telegram-founder", resetAt: new Date().toISOString() })],
+    [randomUUID(), targetAgent, JSON.stringify({ resetBy: "telegram-founder", requestedAgent: agent, resetAt: new Date().toISOString() })],
   );
   await db.query(
     "INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'telegram-founder','agent_circuit_breaker_reset',$2::jsonb)",
-    [randomUUID(), JSON.stringify({ agent })],
+    [randomUUID(), JSON.stringify({ agent: targetAgent, requestedAgent: agent })],
   );
 }
 
@@ -1365,6 +1368,27 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       await reply("Pending founder-review drafts: " + Number(pending.rows[0]?.count || 0) + ". Individual review cards delivered now: " + delivered + ". No item was approved or sent.");
       return;
     }
+    if (intent.kind === "review_new_leads") {
+      const result = await db.query(
+        "SELECT id, metadata, reviewed_at, created_at FROM agent_queue WHERE action_type='new_lead' AND status='pending_approval' ORDER BY created_at DESC LIMIT $1",
+        [Math.min(20, intent.count)],
+      );
+      if (!result.rows.length) {
+        await reply("There are no Scout lead candidates currently waiting for founder review. I checked the live review queue; no lead was approved or contacted.");
+        return;
+      }
+      const lines = result.rows.map((row: any, index: number) => {
+        const m = row.metadata || {};
+        return (index + 1) + ". " + String(m.company_name || "Unnamed company") +
+          " — " + String(m.category || "Real estate") + ", " + String(m.city || "Location unverified") +
+          "\\n   Buyer-psychology observation: " + String(m.buyer_psychology_observation || "Needs manual review").slice(0, 220) +
+          "\\n   Source: " + String(m.source_url || "Not recorded");
+      });
+      await reply("SCOUT LEADS AWAITING YOUR REVIEW — " + result.rows.length + "\\n\\n" +
+        lines.join("\\n\\n") +
+        "\\n\\nThese are pending candidates, not approved CRM leads. Review and approve each one in the AI Review Queue. Nothing was added to active outreach and no messages were sent.");
+      return;
+    }
     if (intent.kind === "scout_approved_drafts") {
       const candidates = await db.query(`
         SELECT DISTINCT ON (q.metadata->>'createdLeadId')
@@ -1378,7 +1402,9 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
           AND COALESCE(l.data->>'status','New') = 'New'
           AND COALESCE(l.data->>'dmText','') = ''
           AND jsonb_array_length(COALESCE(l.data->'outboundMessages','[]'::jsonb)) = 0
-          AND jsonb_array_length(COALESCE(l.data->'conversationLog','[]'::jsonb)) = 0
+          -- Imported/new lead records may contain an automatic "Status Initialized"
+          -- event. That bookkeeping entry is not a prior conversation and must not
+          -- exclude a founder-approved Scout lead from first-touch draft generation.
           AND NOT EXISTS (
             SELECT 1 FROM agent_queue d
             WHERE d.lead_id = l.id
