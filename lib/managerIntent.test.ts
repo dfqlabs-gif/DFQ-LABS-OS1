@@ -40,4 +40,8 @@ test("spaced LinkedIn wording is routed to the LinkedIn writer", () => {
   assert.deepEqual(parseManagerIntent("Draft the linked in post for today"), { kind: "linkedin", topic: undefined });
 });
 
-test("follow-up requests referring to suggested leads reuse the last suggested cohort", () => {\n  assert.deepEqual(parseManagerIntent("Draft the 4 follow ups for these leads you suggested"), { kind: "follow_up", count: 4, useLastSuggestedCohort: true });\n  assert.deepEqual(parseManagerIntent("Draft the follow ups for the above leads"), { kind: "follow_up", count: 10, useLastSuggestedCohort: true });\n});\n
+
+test("follow-up requests referring to suggested leads reuse the last suggested cohort", () => {
+  assert.deepEqual(parseManagerIntent("Draft the 4 follow ups for these leads you suggested"), { kind: "follow_up", count: 4, useLastSuggestedCohort: true });
+  assert.deepEqual(parseManagerIntent("Draft the follow ups for the above leads"), { kind: "follow_up", count: 10, useLastSuggestedCohort: true });
+});
