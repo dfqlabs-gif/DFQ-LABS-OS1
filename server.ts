@@ -47,7 +47,7 @@ const app = express();
 // staging database, but it must never take over WhatsApp or execute external
 // delivery/publication actions. Background schedulers and WhatsApp startup
 // remain disabled below while this flag is enabled.
-const STAGING_BLOCKED_PATH = /(?:whatsapp|\\/api\\/telegram\\/webhook|\\/dispatch(?:\\/|$)|\\/publish(?:\\/|$)|\\/approve(?:\\/|$)|\\/reject(?:\\/|$)|\\/authorize(?:\\/|$)|\\/callback(?:\\/|$))/i;
+const STAGING_BLOCKED_PATH = /(?:whatsapp|\/api\/telegram\/webhook|\/dispatch(?:\/|$)|\/publish(?:\/|$)|\/approve(?:\/|$)|\/reject(?:\/|$)|\/authorize(?:\/|$)|\/callback(?:\/|$))/i;
 if (STAGING_SAFE_MODE) {
   app.use((req, res, next) => {
     if (STAGING_BLOCKED_PATH.test(req.path)) {
