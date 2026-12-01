@@ -74,3 +74,16 @@ test("founder can reset the independent LinkedIn and outreach writers", () => {
   assert.deepEqual(parseManagerIntent("/reset linkedin_writer"), { kind: "reset", agent: "linkedin_writer" });
   assert.deepEqual(parseManagerIntent("/reset outreach_writer"), { kind: "reset", agent: "outreach_writer" });
 });
+
+test("Harry lists new Scout leads for review without treating them as approved", () => {
+  assert.deepEqual(parseManagerIntent("I want to review the 10 new lead"), { kind: "review_new_leads", count: 10 });
+  assert.deepEqual(parseManagerIntent("Show me the new Scout leads"), { kind: "review_new_leads", count: 10 });
+});
+
+test("Harry's operational follow-up question routes to the CRM cohort", () => {
+  assert.deepEqual(parseManagerIntent("Who are we following up with today"), { kind: "outreach_list" });
+});
+
+test("new lead singular wording preserves the requested count", () => {
+  assert.deepEqual(parseManagerIntent("Review 9 new leads"), { kind: "review_new_leads", count: 9 });
+});
