@@ -45,7 +45,7 @@ export function parseManagerIntent(input: string): ManagerIntent {
   if (/^\/nurture(?:@\w+)?$/i.test(message) ||
       /\b(nurture|follow.?up)\b/i.test(message) ||
       /\b(?:draft|write|prepare|generate|create|craft)\b.{0,45}\b(?:dms?|direct messages?|messages|follow.?ups?)\b/i.test(message)) {
-    const useLastSuggestedCohort = /\\b(?:these|those|the above|you suggested|you listed|ones you suggested)\\b/i.test(message);
+    const useLastSuggestedCohort = /\b(?:these|those|the above|you suggested|you listed|ones you suggested)\b/i.test(message);
     return { kind: "follow_up", count: requestedCount(message), ...(useLastSuggestedCohort ? { useLastSuggestedCohort: true } : {}) };
   }
 
