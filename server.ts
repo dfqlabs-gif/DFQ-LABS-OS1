@@ -657,13 +657,24 @@ async function getSuggestedFollowUpLeads(limit = 4): Promise<Lead[]> {
     if (["Closed","Lost","Booked","Meeting Scheduled","Converted","Not Interested","DNC"].includes(lead.status) || lead.meetingScheduledAt) return false;
     const inboundEvents = (lead.conversationLog || []).filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply");
     const inbound = [lead.prospectInitialResponse, lead.prospectLatestResponse, ...inboundEvents.map((entry: any) => entry.text || "")].join(" ");
-    if (containsExplicitOptOut([inbound]) || lead.prospectLatestResponse) return false;
+    if (containsExplicitOptOut([inbound])) return false;
+
+    // A follow-up cohort must represent an existing relationship, not a newly imported lead.
+    const priorOutbound = latestOutboundTouch(lead);
+    if (!priorOutbound) return false;
     const thread = (lead.conversationLog || []).filter((entry: any) => entry?.type === "dm" || entry?.type === "reply").sort((a: any,b: any) => String(a.ts).localeCompare(String(b.ts)));
-    if (thread.length && thread[thread.length - 1].direction === "inbound") return false;
-    const lastTouch = lead.lastMeaningfulTouchpoint || lead.lastContacted || lead.dateAdded;
-    const ageDays = lastTouch ? (now - new Date(lastTouch).getTime()) / 86400000 : 999;
-    return Number.isFinite(ageDays) && ageDays >= 3 && Number(lead.followUpCount || 0) < 6;
-  }).sort((a: Lead,b: Lead) => new Date(a.lastMeaningfulTouchpoint || a.lastContacted || a.dateAdded || 0).getTime() - new Date(b.lastMeaningfulTouchpoint || b.lastContacted || b.dateAdded || 0).getTime());
+    const latestEvent = thread[thread.length - 1];
+    const inboundAfterLastSend = latestEvent?.direction === "inbound" ||
+      (!!lead.prospectLatestResponse && !!lead.lastMeaningfulTouchpoint &&
+       new Date(lead.lastMeaningfulTouchpoint).getTime() > new Date(priorOutbound.at).getTime());
+    const ageDays = (now - new Date(priorOutbound.at).getTime()) / 86400000;
+    const dueForFollowUp = inboundAfterLastSend || (Number.isFinite(ageDays) && ageDays >= 3);
+    return dueForFollowUp && Number(lead.followUpCount || 0) < 6;
+  }).sort((a: Lead,b: Lead) => {
+    const aTouch = a.lastMeaningfulTouchpoint || latestOutboundTouch(a)?.at || a.lastContacted || a.dateAdded || 0;
+    const bTouch = b.lastMeaningfulTouchpoint || latestOutboundTouch(b)?.at || b.lastContacted || b.dateAdded || 0;
+    return new Date(aTouch).getTime() - new Date(bTouch).getTime();
+  });
   return eligible.slice(0, Math.max(1, Math.min(10, limit)));
 }
 
