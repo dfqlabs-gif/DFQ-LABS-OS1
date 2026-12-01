@@ -3176,8 +3176,8 @@ app.post("/api/agents/linkedin-article", async (req, res) => {
   const contentType = req.body?.contentType === "article" ? "article" : "feed_post";
   if (!topic) return res.status(400).json({ error: "Enter an article topic or strategic question." });
   try {
-    const priorWriterLog = await db.query("SELECT status FROM agent_logs WHERE agent_name='writer' ORDER BY created_at DESC LIMIT 1");
-    if (priorWriterLog.rows[0]?.status === "halted_circuit_breaker") return res.status(423).json({ error: "Writer circuit breaker is active. A founder must reset it first." });
+    const writerCircuitState = await db.query("SELECT status FROM agent_logs WHERE agent_name='writer' ORDER BY created_at DESC LIMIT 1");
+    if (writerCircuitState.rows[0]?.status === "halted_circuit_breaker") return res.status(423).json({ error: "Writer circuit breaker is active. A founder must reset it first." });
     const configResult = await db.query("SELECT brand_voice, buyer_psychology_pillars FROM agent_config WHERE id=1");
     const config = configResult.rows[0] || {};
     const recentArticles = await db.query("SELECT metadata, draft_content, status, created_at FROM agent_queue WHERE action_type='linkedin_article' ORDER BY created_at DESC LIMIT 20");
