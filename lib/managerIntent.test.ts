@@ -35,3 +35,7 @@ test("ambiguous text approval never authorizes an item", () => {
   assert.deepEqual(parseManagerIntent("Approved"), { kind: "ambiguous_approval" });
   assert.deepEqual(parseManagerIntent("Go ahead"), { kind: "ambiguous_approval" });
 });
+
+test("spaced LinkedIn wording is routed to the LinkedIn writer", () => {
+  assert.deepEqual(parseManagerIntent("Draft the linked in post for today"), { kind: "linkedin", topic: undefined });
+});
