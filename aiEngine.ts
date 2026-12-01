@@ -9,6 +9,7 @@
 import { Lead } from "./types";
 import { BUSINESS_CONTEXT, callClaude } from "./prompts";
 import { scoreLead, daysSince, hoursSince, SERVICE_VALUE, STAGE_PROBABILITY, today } from "./constants";
+import { buildHarryMemoryContext } from "./lib/harryMemory";
 
 // ─── Reasoning framework applied to every AI call ──────────────────────────
 export const REASONING_ENGINE_IDENTITY = `You are NOT an AI copywriter.
@@ -24,17 +25,14 @@ export const SPEAKER_RULES = `CONVERSATION RULES:
 
 // One objective per pipeline stage — never pursue more than one goal in a single response.
 // DFQ Labs sales pipeline — each stage has exactly one job.
-// The funnel: cold DM (positioning gap hook) → they reply → earn audit permission
-// → send recorded video audit → they say "let's talk" → book discovery call
-// → on the call: understand their situation, don't close, build trust
-// → proposal → close. Never skip or repeat a stage.
+// The funnel is value-led: specific public observation → practical insight → genuine conversation → prospect-requested deeper work → discovery → proposal. Never manufacture permission or pitch prematurely.
 export const STAGE_OBJECTIVES: Record<string, string> = {
-  "New": "Send the cold outreach DM. Hook: you spotted a positioning gap on their Instagram/content that's limiting the quality of buyer inquiries they attract. Ask if they'd like you to send the breakdown. Do NOT pitch services. Do NOT mention pricing. Do NOT ask for a call.",
-  "DM Sent": "Follow up on the initial DM. You already told them you spotted a positioning gap — now gently resurface it. Goal: get them to say 'yes, send it' or 'sure, why not'. Do NOT pitch services. Do NOT ask for a call.",
-  "Replied": "They replied to your outreach. Use their response to earn permission to send the free video audit. If they said 'yes, send it' or similar — confirm you're sending it. If they're curious but guarded — warm them up one more step. Do NOT pitch services. Do NOT ask for a call yet.",
-  "Audit Requested": "Send the recorded video audit you prepared for their brand. Tell them at the end of the video: if they want to go deeper, reply with 'let's talk'. Do not pitch pricing. Do not offer packages. Build trust through specificity.",
-  "Audit Delivered": "They have the audit. Your one job: get them on a discovery call. The call is free, no pressure — you just want to go deeper into what you found. If they already said 'let's talk', book the call immediately. Do NOT re-send the audit. Do NOT offer another one.",
-  "Value Given": "Same as Audit Delivered — get them on a discovery call. Do NOT restart the process.",
+  "New": "Send a value-led first touch using one verified public observation and one practical recommendation. Do NOT offer an audit or breakdown, ask permission, pitch services, mention pricing, ask a question or include a CTA.",
+  "DM Sent": "If a follow-up is genuinely due, add a new useful insight grounded in verified context. If an earlier message mentioned a breakdown that has not been delivered, naturally offer to send it without promising a preparation time. Never claim it is ready unless it exists. Do not repeat a delivered breakdown.",
+  "Replied": "Answer the prospect’s actual reply. If they explicitly requested an audit, breakdown, report or other deliverable, fulfil that recorded commitment directly. Otherwise continue naturally with no unsolicited audit offer, permission ask, sales pitch or CTA.",
+  "Audit Requested": "Acknowledge the prospect’s explicit request and prepare the agreed deliverable using verified evidence. Do not claim it is ready, attached, sent or completed until the actual deliverable exists. Do not promise an arbitrary preparation time or add an unrelated pitch or CTA.",
+  "Audit Delivered": "They have received the requested work. Continue only from the prospect’s actual response or an agreed next step. Do not push for a discovery call unless they have indicated interest. Do NOT re-send or offer another audit.",
+  "Value Given": "Continue with useful, context-aware relationship building. Do not automatically convert a value exchange into a discovery-call pitch.",
   "Discovery Call Booked": "Call is booked. Reduce no-shows: confirm attendance, answer any pre-call nerves, build anticipation. Keep it warm and brief.",
   "Discovery Call Done": "The call happened. Reinforce what was discussed, show you understood their situation, and move toward a proposal. This is where the real conversation begins.",
   "Proposal Sent": "Proposal is out. Handle objections calmly. If they're not financially ready, hold the relationship open — some come back when they're ready. Never pressure. Never restart the cycle.",
@@ -216,8 +214,11 @@ export function buildLeadContext(lead: Lead): string {
   ].filter(Boolean).join("\n\n");
 
   const intelligenceContext = buildSalesIntelligenceContext(lead);
+  const harryMemoryContext = buildHarryMemoryContext(lead);
 
   return `${intelligenceContext}
+
+${harryMemoryContext}
 
 === CRM CONTEXT ===
 Lead ID: ${lead.id}
@@ -243,10 +244,13 @@ Hours currently awaiting their reply: ${hoursAwaitingReply !== null && !Number.i
 Internal notes: ${lead.notes || "none"}
 
 === CONVERSATION THREAD ===
-${formatConversationLog(lead)}
-=== PREVIOUS OUTBOUND RECORDS ===
+${lead.prospectInitialResponse ? "=== THEIR INITIAL RESPONSE (CRM FIELD) ===\n" + lead.prospectInitialResponse + "\n" : ""}${lead.prospectLatestResponse ? "=== THEIR LATEST RESPONSE (CRM FIELD) ===\n" + lead.prospectLatestResponse + "\n" : ""}${formatConversationLog(lead)}
+=== PREVIOUS OUTBOUND RECORDS (latest 40; full ledger remains persisted) ===
 ${(lead.outboundMessages || []).length
-  ? lead.outboundMessages.map(message => `[${message.status}] ${message.sentAt || message.generatedAt} — ${message.messageType} via ${message.source}: ${message.messageText}`).join("\n")
+  ? [
+      ((lead.outboundMessages || []).length > 40 ? `[${(lead.outboundMessages || []).length - 40} older outbound record(s) omitted from this prompt; consult the rolling relationship summary and persisted ledger.]` : ""),
+      ...(lead.outboundMessages || []).slice(-40).map(message => `[${message.status}] ${message.sentAt || message.generatedAt} — ${message.messageType} via ${message.source}: ${message.messageText}`)
+    ].filter(Boolean).join("\n")
   : "No persisted outbound records."}
 ${attachmentBlock ? "\n" + attachmentBlock + "\n" : ""}=== END CONTEXT ===`;
 }
@@ -535,29 +539,13 @@ Confidence: ${strategy.confidence}`;
 }
 
 export function followUpWriteInstructions(): string {
-  return `You are Alex from DFQ Labs writing directly to this prospect on WhatsApp or Instagram DM.
-
-WHO WE ARE:
-DFQ Labs helps real estate developers, construction firms, and property companies build a client acquisition system using biopsychology, content positioning, and trust strategies. We are not a generic marketing agency. We do real research on every brand before reaching out. We are specific, credible, and calm — never salesy.
-
-OUR EXACT SALES PROCESS (know this cold — never jump stages):
-1. Cold DM: "Hey, I'm Alex from DFQ Labs. I spent some time on your page and noticed a positioning gap that could be limiting the quality of buyer inquiries your content attracts. I did a quick breakdown showing what I mean and how I'd fix it. Want me to send it over?"
-2. They reply positively → confirm you're sending the free video audit
-3. Send the audit → at the end of the video you say: "if you'd like to go deeper into this, just reply 'let's talk'"
-4. They say "let's talk" → book a discovery call (no pitch yet, just a conversation)
-5. Discovery call → understand their situation, see if they're a fit, let the conversation lead naturally
-6. Post-call → proposal if appropriate → close
-
-HOW TO WRITE (this is the most important part — read every word):
-- Read the conversation thread. Your message must feel like the next natural sentence in THAT specific conversation, not a template.
-- Write exactly how Alex texts a peer: short, direct, calm, specific. Not a marketer. Not a robot. A person.
-- Match their energy. If they're casual, be casual. If they're formal, be professional but still warm.
-- ONE ask per message. Low friction. Never ask for a call until they've seen the audit and responded positively.
-- If days or weeks have passed, just pick up the thread naturally — no apologizing, no "I was just checking in."
-- Ground every message in something specific from their conversation or business — never write something generic that could apply to anyone.
-- FORBIDDEN words: "I hope", "I trust", "excited to", "leverage", "synergy", "holistic", "elevate", "delve", "revolutionize", "touch base", "circle back", "value-add", "game-changer". Never open with a compliment.
-- Length: 2-4 sentences. Never more. Zero emojis. Zero exclamation marks.
-- Output ONLY the message. Nothing else. No labels, no quotes around it, no explanation.`;
+  return `You are Alex from DFQLABS writing a natural, evidence-grounded WhatsApp or Instagram message.
+Read the full chronological thread and distinguish the prospect's words from our team's words. Never invent prior exchanges, consent, deliverables, company facts or observations.
+A value-first message contains one specific evidence-based observation and one immediately useful recommendation; it is not a pitch.
+If the thread shows a breakdown was previously mentioned but not delivered, you may naturally offer to send it: "I can send that breakdown over if you haven't seen it yet." Do not specify a preparation time, call it a two-minute/quick breakdown, or claim it is ready unless the deliverable exists.
+If the prospect already agreed to receive it, fulfil that commitment without asking permission again. If it was delivered, do not offer or send it again.
+Never offer an unsolicited audit, consultation, call, proposal or service. Use 2–4 concise sentences, zero emojis and zero exclamation marks. All outbound content remains a draft until exact founder approval.
+Output ONLY the message.`;
 }
 
 /** Browser adapter for the server-owned Sales Brain. */
@@ -640,14 +628,13 @@ export async function runQuickReply(lead: Lead, waitHours: number): Promise<stri
 }
 
 // ─── Funnel path shared by every DM/follow-up prompt ───────────────────────
-export const FUNNEL_PATH = `Funnel Path (move the lead from their CURRENT stage to the next):
-- New -> DM Sent (high-relevance real estate acquisition hook)
-- DM Sent -> Replied (warm nudge following up on the hook)
-- Replied -> Audit Requested (pitch a free 2-minute content-to-inbox audit showing views vs inbound conversion bottleneck)
-- Audit Requested -> Audit Delivered (present custom insights/audit deliverable with a bottleneck diagnosis)
-- Audit Delivered -> Discovery Call Booked (propose a 10-minute discovery call)
-- Discovery Call Booked/Done -> Proposal Sent (present partnership terms / Beta program)
-- Proposal Sent -> Closed (close the deal, address commitment fee/terms)`;
+export const FUNNEL_PATH = `Relationship path:
+- New -> DM Sent: share one useful, evidence-backed observation and recommendation.
+- DM Sent -> Replied: continue naturally with a fresh insight relevant to the thread.
+- Replied -> Requested Work: fulfil only a deliverable the prospect explicitly requested.
+- Requested Work -> Delivered: provide the actual prepared work; never claim completion before it exists.
+- Delivered -> Next Step: respond to the prospect's actual reaction. A call or proposal is appropriate only when the prospect's interest supports it.
+All external messages require exact founder approval.`;;
 
 // ─── Prompt builders — one per AI feature ──────────────────────────────────
 export function buildFollowUpPrompt(lead: Lead): string {
@@ -658,7 +645,7 @@ ${FUNNEL_PATH}
 Requirements:
 1. Sound like a sales strategist with 20+ years of experience closing high-ticket deals — composed, direct, zero fluff, zero desperation.
 2. Target their exact Abuja client archetype (${lead.clientType}). Ground every line in something specific from the CRM context or conversation history below — never generic.
-3. Length: 120-250 words. Do not pad with filler, but do not truncate — write the complete message, fully formed, from an appropriate opener through the specific next-step ask.
+3. Length: 2–4 concise sentences. Do not force a next-step ask. A neutral breakdown offer is allowed only when the conversation already shows it was mentioned but not delivered; never promise a preparation time.
 4. No emojis. No clichés or AI buzzwords.
 5. Write the message first, then on a new line "---STRATEGY---" followed by 2-3 sentences explaining the buyer-psychology reasoning behind this message and why this is the correct next step.
 
@@ -666,7 +653,7 @@ ${buildLeadContext(lead)}`;
 }
 
 export function buildAuditPrompt(lead: Lead): string {
-  return `Write a compelling, hyper-targeted 120-220 word message offering a FREE visual Content Audit Breakdown of their social media vs their buyer inbox conversion. Target their archetype's exact pain point (developer off-plan pressure, realtor personal brand differentiation, architecture/construction delivery credibility). Sound like a 20+ year sales strategist — direct, conversational, zero fluff. No emojis. Output the message first, then "---STRATEGY---" and 2-3 sentences of reasoning.
+  return `Apply the shared DFQLABS outbound policy to the full chronological CRM thread. If the prospect explicitly requested the breakdown or audit, fulfil that commitment without asking permission again, but prepare it only when verified CRM and research evidence are sufficient. If a breakdown was previously mentioned but has not been delivered, a neutral offer to send it is permitted; do not call it ready or promise a delivery time. If it was delivered, do not offer or send it again. On a first touch, use one verified observation and one practical recommendation without an audit offer, pitch or CTA. Never invent conversation history, consent, observations, readiness, results or timing. All outbound content remains a draft until founder approval.
 
 ${buildLeadContext(lead)}`;
 }
