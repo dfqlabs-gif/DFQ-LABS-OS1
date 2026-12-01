@@ -4455,7 +4455,7 @@ async function startServer() {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`DFQ Labs OS — multi-provider AI server on port ${PORT} (primary model: ${GEMINI_MODEL})`);
     const publicBaseUrl = process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL;
-    if (telegramConfig && publicBaseUrl) {
+    if (telegramConfig && publicBaseUrl && !STAGING_SAFE_MODE) {
       registerTelegramWebhook(telegramConfig, publicBaseUrl).then(() => console.log("✓ Telegram Manager webhook registered")).catch(error => console.error("Telegram webhook registration failed:", error));
     } else if (telegramConfig) {
       console.warn("Telegram configured but APP_BASE_URL / RENDER_EXTERNAL_URL is missing; webhook was not registered.");
