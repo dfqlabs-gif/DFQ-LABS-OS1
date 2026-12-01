@@ -40,7 +40,20 @@ import { initializeLinkedInTables, registerLinkedInRoutes, createLinkedInAuthori
 
 dotenv.config();
 
+const STAGING_SAFE_MODE = process.env.OS1_STAGING_SAFE_MODE === "true";
 const app = express();
+
+// The Render staging service currently shares the OS1 database and secrets.
+// Safe mode keeps it available for build/health checks without taking over
+// WhatsApp, Telegram, scheduled jobs, or mutating the shared production data.
+if (STAGING_SAFE_MODE) {
+  app.use((req, res, next) => {
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      return res.status(503).json({ error: "OS1 staging is in safe read-only mode. No actions are accepted." });
+    }
+    next();
+  });
+}
 
 // ── PostgreSQL connection pool ─────────────────────────────────────────────────
 const db = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -4448,15 +4461,19 @@ async function startServer() {
       console.warn("Telegram configured but APP_BASE_URL / RENDER_EXTERNAL_URL is missing; webhook was not registered.");
     }
   });
-  startAgentScheduler();
+  if (!STAGING_SAFE_MODE) startAgentScheduler();
 }
 
 // ── Initialize database and start server ────────────────────────────────────────
 (async () => {
   try {
-    await initializeDatabase();
-    await initializeLinkedInTables(db);
-    await whatsappBridge.initialize();
+    if (!STAGING_SAFE_MODE) {
+      await initializeDatabase();
+      await initializeLinkedInTables(db);
+      await whatsappBridge.initialize();
+    } else {
+      console.warn("OS1 staging safe mode: skipping database migrations, WhatsApp initialization and background schedulers.");
+    }
     await startServer();
   } catch (err) {
     console.error("✗ Failed to start application:", err);
