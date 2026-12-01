@@ -321,6 +321,21 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
             await clearAuthState();
             await updateSettings({ enabled: false, status: "needs_qr", connected_phone: null, last_error: "WhatsApp session was logged out. Scan a new QR code." });
             await releaseLock();
+          } else if (code === 405) {
+            // 405 is a protocol/client-payload rejection, not a transient
+            // network outage. Retrying the same encrypted companion session
+            // creates an endless reconnect loop. The Baileys install patch
+            // advertises the supported MACOS companion platform; require a
+            // fresh QR pairing instead of retrying stale credentials forever.
+            await clearAuthState();
+            await updateSettings({
+              enabled: false,
+              status: "needs_qr",
+              connected_phone: null,
+              last_error: "WhatsApp rejected the companion session (405). The protocol compatibility patch is active; reconnect and scan a fresh QR code.",
+            });
+            reconnectAttempts = 0;
+            await releaseLock();
           } else {
             await updateSettings({ status: "reconnecting", last_error: code ? `WhatsApp connection closed (${code})` : "WhatsApp connection closed; reconnecting." });
             scheduleReconnect();
