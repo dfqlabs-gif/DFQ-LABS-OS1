@@ -107,7 +107,7 @@ export function reconnectBackoffMs(attempt: number, jitterMs = 0): number {
 
 /** Extract the live WhatsApp Web client revision from web.whatsapp.com/sw.js. */
 export function parseWhatsAppClientRevision(script: string): [number, number, number] | null {
-  const match = String(script || "").match(/["']?client_revision["']?\\s*:\\s*(\\d+)/i);
+  const match = String(script || "").match(/["']?client_revision["']?\s*:\s*(\d+)/i);
   const revision = Number(match?.[1] || 0);
   return Number.isSafeInteger(revision) && revision > 0 ? [2, 3000, revision] : null;
 }

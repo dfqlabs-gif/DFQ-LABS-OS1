@@ -69,3 +69,8 @@ test("WhatsApp client revision parser accepts sw.js revision and rejects missing
   assert.deepEqual(parseWhatsAppClientRevision('self.__d={"client_revision": 123456789}'), [2, 3000, 123456789]);
   assert.equal(parseWhatsAppClientRevision("no client revision here"), null);
 });
+
+test("founder can reset the independent LinkedIn and outreach writers", () => {
+  assert.deepEqual(parseManagerIntent("/reset linkedin_writer"), { kind: "reset", agent: "linkedin_writer" });
+  assert.deepEqual(parseManagerIntent("/reset outreach_writer"), { kind: "reset", agent: "outreach_writer" });
+});
