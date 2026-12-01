@@ -10,8 +10,9 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts lib/*.test.ts",
-    "prebuild": "npm test",
-    "postinstall": "node scripts/patch-baileys-405.js"
+    "prebuild": "npm test && npm run audit:report",
+    "postinstall": "node scripts/patch-baileys-405.js",
+    "audit:report": "node scripts/security-audit-report.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.11.0",
