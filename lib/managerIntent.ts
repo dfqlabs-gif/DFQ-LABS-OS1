@@ -2,6 +2,7 @@ export type ManagerIntent =
   | { kind: "value_nurture"; count: number }
   | { kind: "follow_up"; count: number; useLastSuggestedCohort?: boolean }
   | { kind: "review_queue" }
+  | { kind: "outreach_list" }
   | { kind: "ambiguous_approval" }
   | { kind: "scout"; city?: string }
   | { kind: "linkedin"; topic?: string }
