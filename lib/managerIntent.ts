@@ -11,7 +11,7 @@ export type ManagerIntent =
   | { kind: "other" };
 
 function requestedCount(message: string, fallback = 10): number {
-  const match = message.match(/\b(\d{1,2})\s*(?:dms?|direct messages?|messages|leads|prospects|contacts)\b/i);
+  const match = message.match(/\b(\d{1,2})\s*(?:dms?|direct messages?|messages|follow.?ups?|leads|direct messages?|messages|leads|prospects|contacts)\b/i);
   return Math.min(40, Math.max(1, Number(match?.[1] || fallback)));
 }
 
