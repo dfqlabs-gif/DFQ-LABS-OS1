@@ -1,6 +1,7 @@
 export type ManagerIntent =
   | { kind: "value_nurture"; count: number }
   | { kind: "follow_up"; count: number }
+  | { kind: "review_queue" }
   | { kind: "scout"; city?: string }
   | { kind: "linkedin"; topic?: string }
   | { kind: "reset"; agent: "scout" | "writer" | "closer" | "dispatcher" | "inbox_sync" }
@@ -24,12 +25,24 @@ export function parseManagerIntent(input: string): ManagerIntent {
   }
   const linkedin = message.match(/^\/linkedin(?:@\w+)?(?:\s+(.+))?$/i);
   if (linkedin || /\b(linkedin post|linkedin article)\b/i.test(message)) return { kind: "linkedin", topic: linkedin?.[1] };
+
+  if (/^\/(?:review|approvals?)(?:@\w+)?$/i.test(message) ||
+      /\b(?:show|send|resend|list|open|review)\b.{0,55}\b(?:pending approvals?|approval queue|pending drafts?|draft queue)\b/i.test(message)) {
+    return { kind: "review_queue" };
+  }
+
   if ((/\b(value|useful insight|provide value|giving value|relationship building|build(?:ing)? (?:the )?relationship|specific gaps? on (?:their|the) page|one useful piece of advice|actionable advice|value dm)\b/i.test(message) &&
        /\b(dm|dms|direct messages?|messages|leads|prospects|contacts|pipeline)\b/i.test(message)) ||
       /\b(find|identify|spot)\b.{0,45}\b(specific )?gaps?\b.{0,60}\b(page|profile|content)\b/i.test(message)) {
     return { kind: "value_nurture", count: requestedCount(message) };
   }
-  if (/^\/nurture(?:@\w+)?$/i.test(message) || /\b(nurture|follow.?up)\b/i.test(message)) return { kind: "follow_up", count: requestedCount(message) };
+
+  if (/^\/nurture(?:@\w+)?$/i.test(message) ||
+      /\b(nurture|follow.?up)\b/i.test(message) ||
+      /\b(?:draft|write|prepare|generate|create|craft)\b.{0,45}\b(?:dms?|direct messages?|messages|follow.?ups?)\b/i.test(message)) {
+    return { kind: "follow_up", count: requestedCount(message) };
+  }
+
   if (/^(?:\/status|\/report|status|pipeline|pipeline overview|operational status|daily report|what(?:'s| is) the (?:status|pipeline)|give me (?:the )?(?:status|daily report))\b/i.test(message)) return { kind: "status" };
   return { kind: "other" };
 }
