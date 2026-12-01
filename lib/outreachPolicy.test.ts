@@ -66,3 +66,9 @@ test("generic placeholder company names never collide as duplicate identities", 
   assert.equal(normalizeCompanyIdentity("Unknown Company"), "");
   assert.equal(hasSameDayContactIdentity(base, [{ leadId: "another-lead", company: "Unknown Company", phone: "08011111111" }]), false);
 });
+
+
+test("an inbound reply after the last sent message is drafted as a response", () => {
+  const lead = { ...base, prospectLatestResponse: "Okay, please send the details.", lastMeaningfulTouchpoint: "2026-11-26T11:00:00Z", conversationLog: [{ ts: "2026-11-26T11:00:00Z", type: "reply", direction: "inbound", text: "Okay, please send the details." }], outboundMessages: [{ id: "o1", leadId: base.id, userId: "founder", messageType: "INTRODUCTION_DM", messageText: "Initial message", source: "test", status: "SENT", generatedAt: "2026-11-20T10:00:00Z", sentAt: "2026-11-20T10:00:00Z" }] } as any;
+  assert.equal(chooseOutboundMessageType(lead, "FOLLOW_UP", new Date("2026-11-26T13:00:00Z")), "RESPONSE_DM");
+});
