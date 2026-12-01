@@ -572,57 +572,6 @@ async function initializeDatabase() {
   await initializeAgentTables(db);
   console.log("✓ AI agent review queue tables initialized (queue_only default)");
 
-  if (STAGING_SAFE_MODE) {
-    try {
-      const audit = await db.query(`
-        SELECT
-          l.id AS lead_id,
-          l.data->>'name' AS lead_name,
-          l.data->>'company' AS company,
-          q.id AS queue_id,
-          q.agent_name,
-          q.action_type,
-          q.status AS queue_status,
-          q.reasoning,
-          q.scheduled_for,
-          q.created_at AS queue_created_at,
-          q.updated_at AS queue_updated_at,
-          q.reviewed_at,
-          q.sent_at,
-          q.metadata->>'messageType' AS message_type,
-          q.draft_content,
-          q.metadata,
-          q.idempotency_key,
-          q.external_message_id,
-          q.reviewed_by,
-          q.dispatch_attempts,
-          (NULLIF(q.external_message_id,'') IS NOT NULL) AS has_external_message_id,
-          LEFT(COALESCE(q.error_log,''),160) AS delivery_note,
-          CASE WHEN q.status='sent' THEN COALESCE(l.data->'outboundMessages','[]'::jsonb) ELSE '[]'::jsonb END AS lead_outbound_messages,
-          COALESCE((
-            SELECT jsonb_agg(jsonb_build_object('action',a.action,'created_at',a.created_at) ORDER BY a.created_at DESC)
-            FROM agent_audit_log a WHERE a.queue_item_id=q.id
-          ), '[]'::jsonb) AS audit_actions
-        FROM leads l
-        LEFT JOIN agent_queue q ON q.lead_id=l.id
-        WHERE
-          LOWER(COALESCE(l.data->>'name','') || ' ' || COALESCE(l.data->>'company','')) LIKE ANY(ARRAY[
-            '%jonnie properties%','%luayahomes%','%realtorkings%','%otouchi%','%veritas%','%brick moor%','%cy prime properties%'
-          ])
-          OR LOWER(COALESCE(q.metadata->>'company_name','') || ' ' || COALESCE(q.metadata->>'company','')) LIKE ANY(ARRAY[
-            '%jonnie properties%','%luayahomes%','%realtorkings%','%otouchi%','%veritas%','%brick moor%','%cy prime properties%'
-          ])
-        AND (q.id IS NULL OR q.status IN ('approved','sent'))
-        ORDER BY l.data->>'name', q.created_at
-      `);
-      console.log("STAGING_HISTORIC_APPROVAL_AUDIT " + JSON.stringify(audit.rows));
-      const whatsapp = await db.query("SELECT status, enabled, RIGHT(COALESCE(connected_phone,''),4) AS phone_suffix, last_connected_at, updated_at, LEFT(COALESCE(last_error,''),120) AS last_error FROM agent_whatsapp_settings WHERE id=1");
-      console.log("STAGING_WHATSAPP_CONNECTION_AUDIT " + JSON.stringify(whatsapp.rows));
-    } catch (error: any) {
-      console.error("Staging historic approval audit could not complete:", String(error?.message || error).slice(0,180));
-    }
-  }
-
   console.log("✓ Database initialization successful");
 }
 
