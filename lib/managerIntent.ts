@@ -2,6 +2,7 @@ export type ManagerIntent =
   | { kind: "value_nurture"; count: number }
   | { kind: "follow_up"; count: number }
   | { kind: "review_queue" }
+  | { kind: "ambiguous_approval" }
   | { kind: "scout"; city?: string }
   | { kind: "linkedin"; topic?: string }
   | { kind: "reset"; agent: "scout" | "writer" | "closer" | "dispatcher" | "inbox_sync" }
@@ -16,6 +17,7 @@ function requestedCount(message: string, fallback = 10): number {
 /** Resolve specific operating requests before broad words such as "find". */
 export function parseManagerIntent(input: string): ManagerIntent {
   const message = String(input || "").trim();
+  if (/^(?:approved|approve|yes|go ahead|proceed|looks good|ship it)[.!\\s]*$/i.test(message)) return { kind: "ambiguous_approval" };
   const reset = message.match(/^\/reset(?:@\w+)?\s+(scout|writer|closer|dispatcher|inbox_sync)$/i);
   if (reset) return { kind: "reset", agent: reset[1].toLowerCase() as any };
   if (/^\/scout(?:@\w+)?(?:\s+(.+))?$/i.test(message) ||
