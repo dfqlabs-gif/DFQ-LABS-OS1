@@ -738,7 +738,7 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
     const lastTouch = lead.lastMeaningfulTouchpoint || lead.lastContacted || lead.dateAdded;
     const ageDays = lastTouch ? (now - new Date(lastTouch).getTime()) / 86400000 : 999;
     return Number.isFinite(ageDays) && ageDays >= 3 && Number(lead.followUpCount || 0) < 6;
-  }).sort((a: Lead, b: Lead) => new Date(a.lastMeaningfulTouchpoint || a.lastContacted || a.dateAdded || 0).getTime() - new Date(b.lastMeaningfulTouchpoint || b.lastContacted || b.dateAdded || 0).getTime()).slice(0, targetName ? 1 : Math.max(1, Math.min(10, requestedCount)));
+  }).sort((a: Lead, b: Lead) => new Date(a.lastMeaningfulTouchpoint || a.lastContacted || a.dateAdded || 0).getTime() - new Date(b.lastMeaningfulTouchpoint || b.lastContacted || b.dateAdded || 0).getTime()).slice(0, targetName ? 1 : Math.max(1, Math.min(40, requestedCount)));
   if (!candidates.length) return targetName
     ? "I found the CRM record, but it is not eligible for a follow-up right now. No changes were made."
     : "I found 0 qualifying leads. No drafts were created. " + (auditOnly ? "No CRM record had verifiable audit-delivery evidence and no subsequent response." : "No leads currently meet the nurture criteria.");
@@ -1594,7 +1594,8 @@ app.post("/api/internal/manager-schedule", async (req, res) => {
   }
 
   const jobName = req.body?.jobName as ManagerReportJob | undefined;
-  if (!["manager_morning_briefing", "manager_evening_report", "manager_weekly_report", "manager_monthly_report"].includes(String(jobName))) {
+  const validManagerReportJobs: ManagerReportJob[] = ["manager_morning_briefing", "manager_evening_report", "manager_weekly_report", "manager_monthly_report"];
+  if (!jobName || !validManagerReportJobs.includes(jobName)) {
     return res.status(400).json({ error: "Unsupported manager report job." });
   }
   if (!telegramConfig) return res.status(503).json({ error: "Telegram delivery is not configured." });
@@ -1717,7 +1718,7 @@ async function maybeSendManagerScheduledReport(
         : jobName === "manager_evening_report"
           ? await buildManagerDailyReport(db)
           : await buildManagerPeriodReport(db, jobName === "manager_weekly_report" ? "weekly" : "monthly");
-      const reportBody = report.replace(/^DFQLABS OS1 — (?:DAILY EXECUTIVE REPORT|MORNING OPERATING BRIEFING)\n/, "");
+      const reportBody = report.replace(/^DFQLABS OS1 — (?:DAILY EXECUTIVE REPORT|MORNING OPERATING BRIEFING|WEEKLY OPERATING REPORT|MONTHLY OPERATING REPORT)\n/, "");
       await sendTelegramMessage(telegramConfig, telegramConfig.allowedChatId, heading + "\n\n" + reportBody);
       await client.query(
         "UPDATE agent_schedule_runs SET status='completed', summary=$2, completed_at=NOW(), next_attempt_at=NULL WHERE id=$1",
