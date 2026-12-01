@@ -43,13 +43,15 @@ dotenv.config();
 const STAGING_SAFE_MODE = process.env.OS1_STAGING_SAFE_MODE === "true";
 const app = express();
 
-// The Render staging service currently shares the OS1 database and secrets.
-// Safe mode keeps it available for build/health checks without taking over
-// WhatsApp, Telegram, scheduled jobs, or mutating the shared production data.
+// Staging may run CRM and AI draft-generation workflows against its own
+// staging database, but it must never take over WhatsApp or execute external
+// delivery/publication actions. Background schedulers and WhatsApp startup
+// remain disabled below while this flag is enabled.
+const STAGING_BLOCKED_PATH = /(?:whatsapp|\\/api\\/telegram\\/webhook|\\/dispatch(?:\\/|$)|\\/publish(?:\\/|$)|\\/approve(?:\\/|$)|\\/reject(?:\\/|$)|\\/authorize(?:\\/|$)|\\/callback(?:\\/|$))/i;
 if (STAGING_SAFE_MODE) {
   app.use((req, res, next) => {
-    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
-      return res.status(503).json({ error: "OS1 staging is in safe read-only mode. No actions are accepted." });
+    if (STAGING_BLOCKED_PATH.test(req.path)) {
+      return res.status(503).json({ error: "External delivery and publication are disabled in OS1 staging. No message or post was sent." });
     }
     next();
   });
@@ -4480,12 +4482,14 @@ async function startServer() {
 // ── Initialize database and start server ────────────────────────────────────────
 (async () => {
   try {
+    // The staging service uses the dedicated OS1 staging Postgres instance.
+    // Keep its schema and CRM/API layer available for safe generation tests.
+    await initializeDatabase();
+    await initializeLinkedInTables(db);
     if (!STAGING_SAFE_MODE) {
-      await initializeDatabase();
-      await initializeLinkedInTables(db);
       await whatsappBridge.initialize();
     } else {
-      console.warn("OS1 staging safe mode: skipping database migrations, WhatsApp initialization and background schedulers.");
+      console.warn("OS1 staging safe mode: database/API enabled; WhatsApp, outbound delivery and background schedulers are disabled.");
     }
     await startServer();
   } catch (err) {
