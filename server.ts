@@ -586,8 +586,15 @@ async function initializeDatabase() {
           q.reviewed_at,
           q.sent_at,
           q.metadata->>'messageType' AS message_type,
+          q.draft_content,
+          q.metadata,
+          q.idempotency_key,
+          q.external_message_id,
+          q.reviewed_by,
+          q.dispatch_attempts,
           (NULLIF(q.external_message_id,'') IS NOT NULL) AS has_external_message_id,
           LEFT(COALESCE(q.error_log,''),160) AS delivery_note,
+          CASE WHEN q.status='sent' THEN COALESCE(l.data->'outboundMessages','[]'::jsonb) ELSE '[]'::jsonb END AS lead_outbound_messages,
           COALESCE((
             SELECT jsonb_agg(jsonb_build_object('action',a.action,'created_at',a.created_at) ORDER BY a.created_at DESC)
             FROM agent_audit_log a WHERE a.queue_item_id=q.id
@@ -601,6 +608,7 @@ async function initializeDatabase() {
           OR LOWER(COALESCE(q.metadata->>'company_name','') || ' ' || COALESCE(q.metadata->>'company','')) LIKE ANY(ARRAY[
             '%jonnie properties%','%luayahomes%','%realtorkings%','%otouchi%','%veritas%','%brick moor%','%cy prime properties%'
           ])
+        AND (q.id IS NULL OR q.status IN ('approved','sent'))
         ORDER BY l.data->>'name', q.created_at
       `);
       console.log("STAGING_HISTORIC_APPROVAL_AUDIT " + JSON.stringify(audit.rows));
