@@ -23,7 +23,7 @@ import { containsExplicitOptOut } from "./lib/agentSafety";
 import { createWhatsAppBridge, type WhatsAppInbound } from "./lib/whatsappBridge";
 import { getWhatsAppNumber, normalizePhone } from "./lib/phone";
 import { answerTelegramCallback, getTelegramConfig, registerTelegramWebhook, sendTelegramMessage, transcribeTelegramVoice, verifyTelegramWebhookSecret } from "./lib/telegram";
-import { buildManagerDailyReport, buildManagerMorningBriefing, buildManagerKnowledgeContext } from "./lib/manager";
+import { buildManagerDailyReport, buildManagerMorningBriefing, buildManagerPeriodReport, buildManagerKnowledgeContext } from "./lib/manager";
 import { isManagerReportWindowOpen, type ManagerReportJob } from "./lib/managerSchedule";
 import { classifyInboundCommercialSignal } from "./lib/inboundAlerts";
 import { searchWebWithFallback } from "./lib/webSearch";
@@ -1511,6 +1511,10 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
     }
     if (intent.kind === "status") {
       await reply(await buildManagerDailyReport(db));
+      return;
+    }
+    if (intent.kind === "period_report") {
+      await reply(await buildManagerPeriodReport(db, intent.period));
       return;
     }
     if (/^\/linkedin_connect(?:@\w+)?$/i.test(message)) {
