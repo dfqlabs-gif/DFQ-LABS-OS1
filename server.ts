@@ -1278,17 +1278,23 @@ async function processTelegramEdit(chatId: string, textValue: string): Promise<b
 
 
 async function resetAgentCircuitBreaker(agent: "scout" | "writer" | "outreach_writer" | "linkedin_writer" | "closer" | "dispatcher" | "inbox_sync"): Promise<void> {
-  // "Writer" is the founder-facing name for the outreach_writer used by
-  // /api/agents/generate. Resetting a separate "writer" log never unblocked it.
-  const targetAgent = agent === "writer" ? "outreach_writer" : agent;
-  await db.query(
-    "INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,$2,'info','Founder manually reset this agent circuit breaker.',0,0,$3::jsonb)",
-    [randomUUID(), targetAgent, JSON.stringify({ resetBy: "telegram-founder", requestedAgent: agent, resetAt: new Date().toISOString() })],
-  );
-  await db.query(
-    "INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'telegram-founder','agent_circuit_breaker_reset',$2::jsonb)",
-    [randomUUID(), JSON.stringify({ agent: targetAgent, requestedAgent: agent })],
-  );
+  // "Writer" is the founder-facing umbrella for both first-touch/outreach
+  // drafting and LinkedIn writing. Each route reads its own agent_logs row;
+  // resetting only outreach_writer leaves linkedin_writer halted (and vice
+  // versa), which made Harry claim a reset had worked when it had not.
+  const targetAgents = agent === "writer"
+    ? ["outreach_writer", "linkedin_writer"]
+    : [agent];
+  for (const targetAgent of targetAgents) {
+    await db.query(
+      "INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,$2,'info','Founder manually reset this agent circuit breaker.',0,0,$3::jsonb)",
+      [randomUUID(), targetAgent, JSON.stringify({ resetBy: "telegram-founder", requestedAgent: agent, resetAt: new Date().toISOString() })],
+    );
+    await db.query(
+      "INSERT INTO agent_audit_log (id, actor_id, action, details) VALUES ($1,'telegram-founder','agent_circuit_breaker_reset',$2::jsonb)",
+      [randomUUID(), JSON.stringify({ agent: targetAgent, requestedAgent: agent })],
+    );
+  }
 }
 
 async function runAgentSandboxEvaluation(agentName:string,instructions:string):Promise<ReturnType<typeof validateAgentSandboxOutput>>{
