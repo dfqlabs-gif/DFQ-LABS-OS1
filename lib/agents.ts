@@ -210,6 +210,19 @@ export async function initializeAgentTables(db: Pool): Promise<void> {
   if(queueCutover.rowCount){
     await db.query("UPDATE agent_queue SET status='rejected',error_log='Archived at outbound policy v3 cutover. Review history retained; regenerate under current evidence, conversation and approval rules.',updated_at=NOW() WHERE status='pending_approval'");
   }
+
+  // Restore only LinkedIn drafts archived by the cutover. These are founder-reviewed
+  // content items, not prospect messages. Old DM drafts stay rejected because they
+  // may contain unsupported claims or outdated conversation context and must be
+  // regenerated under the current evidence and outbound policy.
+  const linkedinReviewRestore = await db.query(
+    "INSERT INTO agent_system_migrations(migration_key) VALUES('2026-12-01-restore-linkedin-review-cards') ON CONFLICT DO NOTHING RETURNING migration_key"
+  );
+  if (linkedinReviewRestore.rowCount) {
+    await db.query(
+      "UPDATE agent_queue SET status='pending_approval', error_log=NULL, updated_at=NOW() WHERE status='rejected' AND action_type='linkedin_article' AND error_log LIKE 'Archived at outbound policy v3 cutover%'"
+    );
+  }
 }
 
 export function createAgentRouter(db: Pool, resolveUser: AuthResolver): Router {
