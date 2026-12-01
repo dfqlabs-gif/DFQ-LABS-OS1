@@ -309,10 +309,13 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
     async status(): Promise<WhatsAppBridgeStatus> {
       const result = await db.query("SELECT enabled, status, connected_phone, last_error, last_connected_at FROM agent_whatsapp_settings WHERE id=1");
       const row = result.rows[0] || {};
+      const liveSocketConnected = Boolean(socket?.user);
       return {
         enabled: Boolean(row.enabled),
-        status: row.status || "disconnected",
-        connectedPhone: row.connected_phone || null,
+        // The persisted DB status can outlive a process restart. Never tell the
+        // dispatcher that WhatsApp is connected unless this process owns a live socket.
+        status: liveSocketConnected ? "connected" : (row.status === "connected" ? "reconnecting" : (row.status || "disconnected")),
+        connectedPhone: liveSocketConnected ? (String(socket?.user?.id || "").split(":")[0].split("@")[0] || row.connected_phone || null) : null,
         lastError: row.last_error || null,
         lastConnectedAt: row.last_connected_at || null,
         qrDataUrl,
