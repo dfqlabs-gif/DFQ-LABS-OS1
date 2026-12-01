@@ -2,6 +2,7 @@ export type ManagerIntent =
   | { kind: "value_nurture"; count: number }
   | { kind: "follow_up"; count: number; useLastSuggestedCohort?: boolean }
   | { kind: "review_queue" }
+  | { kind: "review_new_leads"; count: number }
   | { kind: "outreach_list" }
   | { kind: "scout_approved_drafts"; count: number }
   | { kind: "ambiguous_approval" }
@@ -12,7 +13,7 @@ export type ManagerIntent =
   | { kind: "other" };
 
 function requestedCount(message: string, fallback = 10): number {
-  const match = message.match(/\b(\d{1,2})\s*(?:new\s+)?(?:dms?|direct messages?|messages|follow.?ups?|leads|prospects|contacts)\b/i);
+  const match = message.match(/\b(\d{1,2})\s*(?:new\s+)?(?:dms?|direct messages?|messages|follow.?ups?|leads?|prospects?|contacts?)\b/i);
   return Math.min(40, Math.max(1, Number(match?.[1] || fallback)));
 }
 
@@ -39,7 +40,12 @@ export function parseManagerIntent(input: string): ManagerIntent {
   const linkedin = message.match(/^\/linkedin(?:@\w+)?(?:\s+(.+))?$/i);
   if (linkedin || /\b(linked\s*in post|linked\s*in article)\b/i.test(message)) return { kind: "linkedin", topic: linkedin?.[1] };
 
-  if (/\b(?:who(?:'s| is) on (?:the )?list|who should we (?:reach out to|follow up with)|list (?:the )?(?:priority )?follow.?ups)\b/i.test(message)) return { kind: "outreach_list" };
+  if (/\b(?:who(?:'s| is) on (?:the )?list|who should we (?:reach out to|follow up with)|who are we (?:following up with|reaching out to|contacting)|list (?:the )?(?:priority )?follow.?ups)\b/i.test(message)) return { kind: "outreach_list" };
+
+  if (/\b(?:review|show|list|see|inspect)\b.{0,60}\b(?:\d{1,2}\s+)?(?:new\s+)?(?:scout\s+)?leads?\b/i.test(message) ||
+      /\b(?:new\s+)?scout\s+leads?\b.{0,60}\b(?:review|show|list|see|inspect)\b/i.test(message)) {
+    return { kind: "review_new_leads", count: requestedCount(message) };
+  }
 
   if (/^\/(?:review|approvals?)(?:@\w+)?$/i.test(message) ||
       /\b(?:show|send|resend|list|open|review)\b.{0,55}\b(?:pending approvals?|approval queue|pending drafts?|draft queue)\b/i.test(message)) {
