@@ -10,6 +10,7 @@ export type ManagerIntent =
   | { kind: "linkedin"; topic?: string }
   | { kind: "reset"; agent: "scout" | "writer" | "outreach_writer" | "linkedin_writer" | "closer" | "dispatcher" | "inbox_sync" }
   | { kind: "status" }
+  | { kind: "period_report"; period: "weekly" | "monthly" }
   | { kind: "other" };
 
 function requestedCount(message: string, fallback = 10): number {
@@ -64,6 +65,9 @@ export function parseManagerIntent(input: string): ManagerIntent {
     const useLastSuggestedCohort = /\b(?:these|those|the above|you suggested|you listed|ones you suggested)\b/i.test(message);
     return { kind: "follow_up", count: requestedCount(message), ...(useLastSuggestedCohort ? { useLastSuggestedCohort: true } : {}) };
   }
+
+  const periodReport = message.match(/^\/?(weekly|monthly)(?:\s+(?:operating\s+)?(?:report|summary))?$/i) || message.match(/\b(weekly|monthly)\s+(?:operating\s+)?report\b/i);
+  if (periodReport) return { kind: "period_report", period: periodReport[1].toLowerCase() as "weekly" | "monthly" };
 
   if (/^(?:\/status|\/report|status|pipeline|pipeline overview|operational status|daily report|what(?:'s| is) the (?:status|pipeline)|give me (?:the )?(?:status|daily report))\b/i.test(message)) return { kind: "status" };
   return { kind: "other" };
