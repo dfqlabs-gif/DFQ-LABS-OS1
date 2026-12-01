@@ -1381,12 +1381,12 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
         const m = row.metadata || {};
         return (index + 1) + ". " + String(m.company_name || "Unnamed company") +
           " — " + String(m.category || "Real estate") + ", " + String(m.city || "Location unverified") +
-          "\\n   Buyer-psychology observation: " + String(m.buyer_psychology_observation || "Needs manual review").slice(0, 220) +
-          "\\n   Source: " + String(m.source_url || "Not recorded");
+          "\n   Buyer-psychology observation: " + String(m.buyer_psychology_observation || "Needs manual review").slice(0, 220) +
+          "\n   Source: " + String(m.source_url || "Not recorded");
       });
-      await reply("SCOUT LEADS AWAITING YOUR REVIEW — " + result.rows.length + "\\n\\n" +
-        lines.join("\\n\\n") +
-        "\\n\\nThese are pending candidates, not approved CRM leads. Review and approve each one in the AI Review Queue. Nothing was added to active outreach and no messages were sent.");
+      await reply("SCOUT LEADS AWAITING YOUR REVIEW — " + result.rows.length + "\n\n" +
+        lines.join("\n\n") +
+        "\n\nThese are pending candidates, not approved CRM leads. Review and approve each one in the AI Review Queue. Nothing was added to active outreach and no messages were sent.");
       return;
     }
     if (intent.kind === "scout_approved_drafts") {
