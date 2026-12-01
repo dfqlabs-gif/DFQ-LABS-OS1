@@ -70,6 +70,8 @@ export async function initializeAgentTables(db: Pool): Promise<void> {
   await db.query("CREATE INDEX IF NOT EXISTS agent_queue_status_created_idx ON agent_queue(status, created_at DESC)");
   await db.query("CREATE INDEX IF NOT EXISTS agent_queue_lead_created_idx ON agent_queue(lead_id, created_at DESC)");
   await db.query("CREATE INDEX IF NOT EXISTS agent_queue_action_status_idx ON agent_queue(action_type, status, created_at DESC)");
+  await db.query(`CREATE TABLE IF NOT EXISTS agent_manager_cohorts (id UUID PRIMARY KEY, cohort_type TEXT NOT NULL, lead_ids TEXT[] NOT NULL DEFAULT ARRAY[]::text[], created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await db.query("CREATE INDEX IF NOT EXISTS agent_manager_cohorts_created_idx ON agent_manager_cohorts(created_at DESC)");
   await db.query("ALTER TABLE agent_queue ADD COLUMN IF NOT EXISTS external_message_id TEXT");
   await db.query("ALTER TABLE agent_queue ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ");
   await db.query("ALTER TABLE agent_queue ADD COLUMN IF NOT EXISTS dispatch_attempts INTEGER NOT NULL DEFAULT 0");
