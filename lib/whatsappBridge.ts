@@ -105,6 +105,8 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   let lockClient: any = null;
   let manualStop = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempts = 0;
+  let connectionOpen = false;
 
   const updateSettings = async (patch: Record<string, unknown>) => {
     const fields = Object.keys(patch);
@@ -167,13 +169,19 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
 
   const scheduleReconnect = () => {
     if (manualStop || reconnectTimer) return;
+    reconnectAttempts += 1;
+    const baseDelay = Math.min(60_000, 5_000 * (2 ** Math.min(reconnectAttempts - 1, 4)));
+    const jitter = Math.floor(Math.random() * 1_500);
+    const delay = baseDelay + jitter;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       startSocket().catch(async error => {
-        await updateSettings({ status: "error", last_error: String(error?.message || "WhatsApp reconnect failed").slice(0, 500) }).catch(() => {});
+        const reason = String(error?.message || "WhatsApp reconnect failed").slice(0, 400);
+        console.error("WhatsApp reconnect attempt failed:", JSON.stringify({ attempt: reconnectAttempts, delayMs: delay, reason }));
+        await updateSettings({ status: "error", last_error: reason }).catch(() => {});
         scheduleReconnect();
       });
-    }, 5000);
+    }, delay);
     reconnectTimer.unref?.();
   };
 
@@ -231,6 +239,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
         throw new Error("WhatsApp bridge is already active on another OS1 instance.");
       }
     }
+    connectionOpen = false;
     await updateSettings({ enabled: true, status: "connecting", last_error: null });
     const auth = await loadAuthState();
     const { makeWASocket, DisconnectReason } = await getBaileysModule();
@@ -251,15 +260,20 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
           await updateSettings({ status: "qr_required", last_error: null });
         }
         if (update.connection === "open") {
+          connectionOpen = true;
+          reconnectAttempts = 0;
           qrDataUrl = null;
           const connectedPhone = String(nextSocket.user?.id || "").split(":")[0].split("@")[0] || null;
           await updateSettings({ enabled: true, status: "connected", connected_phone: connectedPhone, last_error: null, last_connected_at: new Date().toISOString() });
         }
         if (update.connection === "close") {
+          connectionOpen = false;
           socket = null;
           qrDataUrl = null;
           if (manualStop) return;
           const code = update.lastDisconnect?.error?.output?.statusCode;
+          const closeMessage = String(update.lastDisconnect?.error?.message || update.lastDisconnect?.error || "unknown close reason").slice(0, 300);
+          console.error("WhatsApp socket closed:", JSON.stringify({ code: code || null, closeMessage, reconnectAttempt: reconnectAttempts + 1 }));
           if (code === DisconnectReason.loggedOut) {
             await clearAuthState();
             await updateSettings({ enabled: false, status: "needs_qr", connected_phone: null, last_error: "WhatsApp session was logged out. Scan a new QR code." });
@@ -300,6 +314,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       const current = socket;
       socket = null;
+      connectionOpen = false;
       qrDataUrl = null;
       if (current) current.end(undefined);
       await updateSettings({ enabled: false, status: "disconnected", connected_phone: null, last_error: null });
@@ -309,7 +324,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
     async status(): Promise<WhatsAppBridgeStatus> {
       const result = await db.query("SELECT enabled, status, connected_phone, last_error, last_connected_at FROM agent_whatsapp_settings WHERE id=1");
       const row = result.rows[0] || {};
-      const liveSocketConnected = Boolean(socket?.user);
+      const liveSocketConnected = connectionOpen && Boolean(socket?.user);
       return {
         enabled: Boolean(row.enabled),
         // The persisted DB status can outlive a process restart. Never tell the
