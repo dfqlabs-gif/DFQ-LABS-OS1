@@ -270,7 +270,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
           // exponential backoff after the socket remains open for 60 seconds.
           if (stableConnectionTimer) clearTimeout(stableConnectionTimer);
           stableConnectionTimer = setTimeout(() => {
-            reconnectAttempts = 0;
+            if (socket === nextSocket && connectionOpen) reconnectAttempts = 0;
             stableConnectionTimer = null;
           }, 60_000);
           stableConnectionTimer.unref?.();
@@ -328,7 +328,6 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
       const current = socket;
       socket = null;
       connectionOpen = false;
-      if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
       if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
       reconnectAttempts = 0;
       qrDataUrl = null;
