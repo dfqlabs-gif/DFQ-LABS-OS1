@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildManagerDailyReport } from "./manager.js";
+import { buildManagerDailyReport, buildManagerPeriodReport } from "./manager.js";
 
 test("manager report separates confirmed outreach target from Scout sourcing and drafts", async () => {
   const db = {
@@ -30,4 +30,27 @@ test("manager report separates confirmed outreach target from Scout sourcing and
   assert.match(report, /Rejected value DMs today: 11/);
   assert.match(report, /This is a lead-sourcing status; it does not automatically stop outreach to eligible leads already in the CRM/);
   assert.match(report, /531 total · 518 active/);
+});
+
+
+test("weekly and monthly reports count only confirmed sends and do not invent revenue", async () => {
+  const db = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM agent_queue")) return { rows: [{ confirmed_sends: 12, unique_prospects: 9, first_touch: 5, value_dms: 3, follow_ups: 2, response_messages: 2, failed: 1 }] };
+      if (sql.includes("FROM sales_learning_events")) return { rows: [{ events: 4, positive: 3, meetings: 1, conversions: 1 }] };
+      if (sql.includes("FROM prospecting_activity_events")) return { rows: [{ events: 2, meetings: 1, conversions: 0 }] };
+      if (sql.includes("AS new_leads")) return { rows: [{ new_leads: 7 }] };
+      if (sql.includes("AS recorded_won")) return { rows: [{ recorded_won: 2, payment_offers_not_marked_won: 1 }] };
+      throw new Error("Unexpected period report query: " + sql);
+    },
+  };
+  for (const period of ["weekly", "monthly"] as const) {
+    const report = await buildManagerPeriodReport(db as any, period);
+    assert.match(report, new RegExp(period.toUpperCase() + " OPERATING REPORT"));
+    assert.match(report, /Unique prospects contacted: 9/);
+    assert.match(report, /New CRM leads added in period: 7/);
+    assert.match(report, /Current CRM records marked won: 2/);
+    assert.match(report, /Confirmed revenue: unavailable/);
+    assert.match(report, /Only queue records with status SENT and a sent_at timestamp count/);
+  }
 });
