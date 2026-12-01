@@ -1,6 +1,7 @@
 export type { OutboundMessage } from "./lib/outbound";
 import type { OutboundMessage } from "./lib/outbound";
 import type { RemovedConversationEvent } from "./lib/conversationEvents";
+import type { HarryMemory } from "./lib/harryMemory";
 
 export interface LeadAttachment {
   id: string;
@@ -22,6 +23,8 @@ export interface Lead {
   instagram?: string;
   whatsapp?: string;
   email?: string;
+  website?: string;
+  linkedin?: string;
   source: string;
   clientType: string;
   service: string;
@@ -78,6 +81,8 @@ export interface Lead {
   }>;
   attachments?: LeadAttachment[];
   outboundMessages?: OutboundMessage[];
+  // Founder-curated Harry memory. Original conversation records remain authoritative.
+  harryMemory?: HarryMemory;
   // Server-only reversible deletion tombstones. They are excluded from AI
   // conversation context and preserve an exact event for an immediate Undo.
   removedConversationEvents?: RemovedConversationEvent[];
