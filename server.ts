@@ -642,17 +642,46 @@ async function callInternalFounderRoute(route: string, body: Record<string, unkn
   return payload;
 }
 
-async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, auditOnly = false, valueFirst = false): Promise<string> {
+
+async function getSuggestedFollowUpLeads(limit = 4): Promise<Lead[]> {
   const [leads, controls, queued] = await Promise.all([
     db.query("SELECT id, data FROM leads"),
     db.query("SELECT lead_id FROM agent_contact_controls WHERE do_not_contact=TRUE"),
-    db.query("SELECT DISTINCT lead_id FROM agent_queue WHERE action_type IN ('outreach_dm','value_dm','follow_up') AND status IN ('pending_approval','approved','sending','sent') AND created_at >= NOW() - INTERVAL '3 days'"),
+    db.query("SELECT DISTINCT lead_id FROM agent_queue WHERE action_type IN ('outreach_dm','value_dm','follow_up') AND status IN ('pending_approval','approved','sending') AND created_at >= NOW() - INTERVAL '3 days'"),
+  ]);
+  const blocked = new Set(controls.rows.map((row: any) => String(row.lead_id)));
+  const activeQueue = new Set(queued.rows.map((row: any) => String(row.lead_id)));
+  const now = Date.now();
+  const eligible = leads.rows.map((row: any) => row.data as Lead).filter((lead: Lead) => {
+    if (!lead?.id || blocked.has(String(lead.id)) || activeQueue.has(String(lead.id))) return false;
+    if (["Closed","Lost","Booked","Meeting Scheduled","Converted","Not Interested","DNC"].includes(lead.status) || lead.meetingScheduledAt) return false;
+    const inboundEvents = (lead.conversationLog || []).filter((entry: any) => entry?.direction === "inbound" || entry?.type === "reply");
+    const inbound = [lead.prospectInitialResponse, lead.prospectLatestResponse, ...inboundEvents.map((entry: any) => entry.text || "")].join(" ");
+    if (containsExplicitOptOut([inbound]) || lead.prospectLatestResponse) return false;
+    const thread = (lead.conversationLog || []).filter((entry: any) => entry?.type === "dm" || entry?.type === "reply").sort((a: any,b: any) => String(a.ts).localeCompare(String(b.ts)));
+    if (thread.length && thread[thread.length - 1].direction === "inbound") return false;
+    const lastTouch = lead.lastMeaningfulTouchpoint || lead.lastContacted || lead.dateAdded;
+    const ageDays = lastTouch ? (now - new Date(lastTouch).getTime()) / 86400000 : 999;
+    return Number.isFinite(ageDays) && ageDays >= 3 && Number(lead.followUpCount || 0) < 6;
+  }).sort((a: Lead,b: Lead) => new Date(a.lastMeaningfulTouchpoint || a.lastContacted || a.dateAdded || 0).getTime() - new Date(b.lastMeaningfulTouchpoint || b.lastContacted || b.dateAdded || 0).getTime());
+  return eligible.slice(0, Math.max(1, Math.min(10, limit)));
+}
+
+async function saveSuggestedFollowUpCohort(leads: Lead[]): Promise<void> {
+  await db.query("INSERT INTO agent_manager_cohorts (id, cohort_type, lead_ids) VALUES ($1,'follow_up',$2::text[])", [randomUUID(), leads.map(lead => String(lead.id))]);
+}
+
+async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, auditOnly = false, valueFirst = false, selectedLeadIds?: string[]): Promise<string> {
+  const [leads, controls, queued] = await Promise.all([
+    db.query("SELECT id, data FROM leads"),
+    db.query("SELECT lead_id FROM agent_contact_controls WHERE do_not_contact=TRUE"),
+    db.query("SELECT DISTINCT lead_id FROM agent_queue WHERE action_type IN ('outreach_dm','value_dm','follow_up') AND status IN ('pending_approval','approved','sending') AND created_at >= NOW() - INTERVAL '3 days'"),
   ]);
   const blocked = new Set(controls.rows.map((row: any) => String(row.lead_id)));
   const activeQueue = new Set(queued.rows.map((row: any) => String(row.lead_id)));
   const now = Date.now();
   const allLeads = leads.rows.map((row: any) => row.data as Lead);
-  const matching = targetName ? allLeads.filter((lead: Lead) => [lead.name, (lead as any).contactName, (lead as any).decisionMaker, lead.company].filter(Boolean).join(" ").toLowerCase().includes(targetName.toLowerCase())) : allLeads;
+  const matching = selectedLeadIds?.length ? allLeads.filter((lead: Lead) => selectedLeadIds.includes(String(lead.id))) : targetName ? allLeads.filter((lead: Lead) => [lead.name, (lead as any).contactName, (lead as any).decisionMaker, lead.company].filter(Boolean).join(" ").toLowerCase().includes(targetName.toLowerCase())) : allLeads;
   if (targetName && matching.length !== 1) return matching.length
     ? "I found " + matching.length + " possible CRM matches for “" + targetName + "”. No drafts were created; please identify the correct contact or company."
     : "I couldn't find “" + targetName + "” in the CRM. No draft was created.";
@@ -1318,14 +1347,34 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       await reply("Pending founder-review drafts: " + Number(pending.rows[0]?.count || 0) + ". Individual review cards delivered now: " + delivered + ". No item was approved or sent.");
       return;
     }
+    if (/\b(?:who(?:'s| is) on (?:the )?list|who should we (?:reach out to|follow up with)|list (?:the )?(?:priority )?follow.?ups)\b/i.test(message)) {
+      const suggested = await getSuggestedFollowUpLeads(4);
+      await saveSuggestedFollowUpCohort(suggested);
+      if (!suggested.length) {
+        await reply("I checked the CRM and found no existing conversations that currently meet the follow-up rules. I have not invented a prospect list. Ask me to source new leads separately if you want fresh prospects.");
+        return;
+      }
+      const rows = suggested.map((lead, index) => (index + 1) + ". " + String(lead.company || lead.name || lead.id) + " — last meaningful touch: " + String(lead.lastMeaningfulTouchpoint || lead.lastContacted || lead.dateAdded || "not recorded").slice(0,10));
+      await reply("PRIORITY FOLLOW-UP COHORT — selected from the CRM\n" + rows.join("\n") + "\n\nThese exact CRM records are saved as the current suggested cohort. If you ask me to draft follow-ups for these leads, I will use only these records. No new leads will be substituted.");
+      return;
+    }
     if (intent.kind === "value_nurture" || intent.kind === "follow_up") {
       const isValueFirst = intent.kind === "value_nurture";
+      let selectedLeadIds: string[] | undefined;
+      if (intent.kind === "follow_up" && intent.useLastSuggestedCohort) {
+        const cohort = await db.query("SELECT lead_ids FROM agent_manager_cohorts WHERE cohort_type='follow_up' AND created_at >= NOW() - INTERVAL '24 hours' ORDER BY created_at DESC LIMIT 1");
+        selectedLeadIds = cohort.rows[0]?.lead_ids || [];
+        if (!selectedLeadIds.length) {
+          await reply("I cannot find a saved CRM cohort from the leads I most recently suggested. I will not substitute different prospects. Ask me to list the follow-ups again, then request the drafts.");
+          return;
+        }
+      }
       const runStartedAt = new Date().toISOString();
       await reply(isValueFirst
         ? "Understood. I’m preparing " + intent.count + " value-first relationship messages. Each must contain one evidence-based observation and one useful recommendation—no audit offer, permission ask, pitch or CTA. Prospects without sufficient evidence will be skipped."
         : "Understood. I’m preparing up to " + intent.count + " follow-ups from the actual CRM pipeline and conversation history. I will not invent previous exchanges, prospect replies, company observations or deliverables. Every draft remains subject to individual founder approval.");
-      const batchSummary = await runManagerNurtureBatch(undefined, intent.count, false, isValueFirst);
-      await reply(batchSummary);
+      const batchSummary = await runManagerNurtureBatch(undefined, intent.count, false, isValueFirst, selectedLeadIds);
+      await reply((selectedLeadIds ? "Using the exact " + selectedLeadIds.length + " leads from the saved suggested cohort.\n" : "") + batchSummary);
       const actionType = isValueFirst ? "value_dm" : "follow_up";
       const newDraftRows = await db.query("SELECT id FROM agent_queue WHERE action_type=$1 AND status='pending_approval' AND created_at >= $2::timestamptz ORDER BY created_at ASC LIMIT 40", [actionType, runStartedAt]);
       const newIds = newDraftRows.rows.map((row: any) => String(row.id));
@@ -2642,8 +2691,19 @@ async function dispatchApprovedQueue(): Promise<void> {
   if (dispatcherBusy) return;
   const bridgeStatus = await whatsappBridge.status();
   if (bridgeStatus.status !== "connected") return;
-  const dispatcherState = await db.query("SELECT status FROM agent_logs WHERE agent_name='dispatcher' ORDER BY created_at DESC LIMIT 1");
-  if (dispatcherState.rows[0]?.status === "halted_circuit_breaker") return;
+  let dispatcherState = await db.query("SELECT status, summary FROM agent_logs WHERE agent_name='dispatcher' ORDER BY created_at DESC LIMIT 1");
+  if (dispatcherState.rows[0]?.status === "halted_circuit_breaker") {
+    const transientWhatsAppFailure = /WhatsApp is not connected|connection failure|connection closed|reconnecting/i.test(String(dispatcherState.rows[0]?.summary || ""));
+    if (transientWhatsAppFailure && bridgeStatus.status === "connected") {
+      await db.query(
+        "INSERT INTO agent_logs (id, agent_name, status, summary, items_processed, consecutive_failures, metadata) VALUES ($1,'dispatcher','success','Dispatcher recovered after WhatsApp reconnected; no uncertain delivery was retried.',0,0,$2::jsonb)",
+        [randomUUID(), JSON.stringify({ recoveredFrom: dispatcherState.rows[0].summary, recoveredAt: new Date().toISOString() })],
+      );
+    } else {
+      await managerTelegramReply(telegramConfig?.allowedChatId || "", "Approved WhatsApp drafts are still queued, but dispatch is paused by the Dispatcher circuit breaker. Latest blocker: " + String(dispatcherState.rows[0]?.summary || "manual review required").slice(0,300) + ". No messages have been resent.");
+      return;
+    }
+  }
   dispatcherBusy = true;
   let client: any = null;
   let locked = false;

@@ -1,7 +1,8 @@
 export type ManagerIntent =
   | { kind: "value_nurture"; count: number }
-  | { kind: "follow_up"; count: number }
+  | { kind: "follow_up"; count: number; useLastSuggestedCohort?: boolean }
   | { kind: "review_queue" }
+  | { kind: "outreach_list" }
   | { kind: "ambiguous_approval" }
   | { kind: "scout"; city?: string }
   | { kind: "linkedin"; topic?: string }
@@ -42,7 +43,7 @@ export function parseManagerIntent(input: string): ManagerIntent {
   if (/^\/nurture(?:@\w+)?$/i.test(message) ||
       /\b(nurture|follow.?up)\b/i.test(message) ||
       /\b(?:draft|write|prepare|generate|create|craft)\b.{0,45}\b(?:dms?|direct messages?|messages|follow.?ups?)\b/i.test(message)) {
-    return { kind: "follow_up", count: requestedCount(message) };
+    return { kind: "follow_up", count: requestedCount(message), useLastSuggestedCohort: /\b(?:these|those|the above|you suggested|you listed|ones you suggested)\b/i.test(message) };
   }
 
   if (/^(?:\/status|\/report|status|pipeline|pipeline overview|operational status|daily report|what(?:'s| is) the (?:status|pipeline)|give me (?:the )?(?:status|daily report))\b/i.test(message)) return { kind: "status" };

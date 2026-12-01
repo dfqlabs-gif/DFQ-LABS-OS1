@@ -39,3 +39,12 @@ test("ambiguous text approval never authorizes an item", () => {
 test("spaced LinkedIn wording is routed to the LinkedIn writer", () => {
   assert.deepEqual(parseManagerIntent("Draft the linked in post for today"), { kind: "linkedin", topic: undefined });
 });
+
+
+test("follow-up requests referring to suggested leads reuse the last suggested cohort", () => {
+  assert.deepEqual(parseManagerIntent("Draft the 4 follow ups for these leads you suggested"), { kind: "follow_up", count: 4, useLastSuggestedCohort: true });
+  assert.deepEqual(parseManagerIntent("Draft the follow ups for the above leads"), { kind: "follow_up", count: 10, useLastSuggestedCohort: true });
+});
+test("morning outreach list request is deterministic", () => {
+  assert.deepEqual(parseManagerIntent("Who's on the list to reach out to this morning"), { kind: "outreach_list" });
+});
