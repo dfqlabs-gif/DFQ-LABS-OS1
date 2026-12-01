@@ -582,8 +582,10 @@ async function initializeDatabase() {
           q.id AS queue_id,
           q.action_type,
           q.status AS queue_status,
+          q.created_at AS queue_created_at,
           q.reviewed_at,
           q.sent_at,
+          q.metadata->>'messageType' AS message_type,
           (NULLIF(q.external_message_id,'') IS NOT NULL) AS has_external_message_id,
           LEFT(COALESCE(q.error_log,''),160) AS delivery_note,
           COALESCE((
@@ -602,6 +604,8 @@ async function initializeDatabase() {
         ORDER BY l.data->>'name', q.created_at
       `);
       console.log("STAGING_HISTORIC_APPROVAL_AUDIT " + JSON.stringify(audit.rows));
+      const whatsapp = await db.query("SELECT status, enabled, RIGHT(COALESCE(connected_phone,''),4) AS phone_suffix, last_connected_at, updated_at, LEFT(COALESCE(last_error,''),120) AS last_error FROM agent_whatsapp_settings WHERE id=1");
+      console.log("STAGING_WHATSAPP_CONNECTION_AUDIT " + JSON.stringify(whatsapp.rows));
     } catch (error: any) {
       console.error("Staging historic approval audit could not complete:", String(error?.message || error).slice(0,180));
     }
