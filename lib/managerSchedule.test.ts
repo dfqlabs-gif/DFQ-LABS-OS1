@@ -63,3 +63,16 @@ test("LinkedIn publisher rejects posts exceeding 3,000 characters", () => {
 test("LinkedIn publisher rejects empty content", () => {
   assert.throws(() => validateApprovedLinkedInDraft("", contentHash(""), 0), /draft is empty/);
 });
+
+
+test("weekly report is scheduled only on Monday in its dedicated Lagos window", () => {
+  assert.equal(isManagerReportWindowOpen("manager_weekly_report", new Date("2026-11-30T06:15:00.000Z")), true);
+  assert.equal(isManagerReportWindowOpen("manager_weekly_report", new Date("2026-11-29T06:15:00.000Z")), false);
+  assert.equal(isManagerReportWindowOpen("manager_weekly_report", new Date("2026-11-30T06:25:00.000Z")), false);
+});
+
+test("monthly report is scheduled only on the first day of the month", () => {
+  assert.equal(isManagerReportWindowOpen("manager_monthly_report", new Date("2026-12-01T06:30:00.000Z")), true);
+  assert.equal(isManagerReportWindowOpen("manager_monthly_report", new Date("2026-12-02T06:30:00.000Z")), false);
+  assert.equal(isManagerReportWindowOpen("manager_monthly_report", new Date("2026-12-01T06:40:00.000Z")), false);
+});
