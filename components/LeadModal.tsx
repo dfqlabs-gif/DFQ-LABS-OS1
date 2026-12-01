@@ -3,6 +3,7 @@ import { X, UserCheck, AlertTriangle, Calendar, Sprout, Ticket, Lock, CheckCircl
 import React from "react";
 import { Lead, LeadAttachment } from "../types";
 import { conversationEventId, isProtectedConversationAnchor } from "../lib/conversationEvents";
+import { buildHarryMemory } from "../lib/harryMemory";
 import { AttachmentImage } from "./AttachmentImage";
 import { 
   CLIENT_TYPES, 
@@ -129,6 +130,34 @@ interface LeadModalProps {
 export function LeadModal({ lead: initial, leads, onSave, onClose, role = "founder", onOpenExisting, onMerge, onLeadCommitted }: LeadModalProps) {
   const [lead, setLead] = useState<Lead>(initial);
   const set = (k: keyof Lead, v: any) => setLead(p => ({ ...p, [k]: v }));
+  const [harryNoteDraft, setHarryNoteDraft] = useState("");
+  const [harryNoteCategory, setHarryNoteCategory] = useState<"CONTEXT" | "COMMITMENT" | "OBJECTION" | "PREFERENCE" | "CORRECTION">("CONTEXT");
+  const addHarryNote = () => {
+    const content = harryNoteDraft.trim();
+    if (!content) return;
+    const now = new Date().toISOString();
+    const memory = lead.harryMemory || { version: 1 as const, notes: [], updatedAt: now };
+    set("harryMemory", {
+      ...memory,
+      notes: [...memory.notes, {
+        id: "hm-" + Math.random().toString(36).slice(2, 10),
+        content,
+        category: harryNoteCategory,
+        evidence: "VERIFIED_FACT" as const,
+        status: harryNoteCategory === "COMMITMENT" ? "OPEN" as const : "INFO" as const,
+        source: "Founder-entered CRM memory note",
+        createdAt: now,
+        createdBy: "Founder",
+      }],
+      updatedAt: now,
+    });
+    setHarryNoteDraft("");
+  };
+  const updateHarryNoteStatus = (noteId: string, status: "OPEN" | "FULFILLED") => {
+    const now = new Date().toISOString();
+    const current = lead.harryMemory || { version: 1 as const, notes: [], updatedAt: now };
+    set("harryMemory", { ...current, notes: current.notes.map(note => note.id === noteId ? { ...note, status } : note), updatedAt: now });
+  };
 
   // Whether this modal was opened on a lead that doesn't exist in the shared
   // dataset yet — required-field validation and duplicate checks only apply
@@ -240,6 +269,60 @@ export function LeadModal({ lead: initial, leads, onSave, onClose, role = "found
             <X size={18} />
           </button>
         </div>
+        
+        {role === "founder" && !isNewLead && (() => {
+          const memory = buildHarryMemory(lead);
+          return (
+            <div style={{ border: `1px solid ${G_BORDER}`, background: "rgba(0,212,255,0.035)", borderRadius: 8, padding: 11, marginBottom: 12 }}>
+              <div style={{ color: G, fontSize: 9, fontWeight: 800, letterSpacing: "0.1em", marginBottom: 8 }}>HARRY MEMORY · FOUNDER CONTROL</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7, marginBottom: 9 }}>
+                <div><div style={{ color: MUTED, fontSize: 9 }}>RELATIONSHIP</div><div style={{ color: TEXT, fontSize: 11, fontWeight: 700 }}>{memory.relationship.replace(/_/g," ")}</div></div>
+                <div><div style={{ color: MUTED, fontSize: 9 }}>TIME SINCE MEANINGFUL CONTACT</div><div style={{ color: TEXT, fontSize: 11, fontWeight: 700 }}>{memory.daysSinceMeaningfulInteraction === null ? "Unknown" : `${memory.daysSinceMeaningfulInteraction} days · ${memory.temporalStatus.replace(/_/g," ")}`}</div></div>
+                <div><div style={{ color: MUTED, fontSize: 9 }}>LAST OUTBOUND</div><div style={{ color: TEXT, fontSize: 10 }}>{memory.lastOutboundAt ? new Date(memory.lastOutboundAt).toLocaleDateString("en-GB") : "Not recorded"}</div></div>
+                <div><div style={{ color: MUTED, fontSize: 9 }}>LAST INBOUND</div><div style={{ color: TEXT, fontSize: 10 }}>{memory.lastInboundAt ? new Date(memory.lastInboundAt).toLocaleDateString("en-GB") : "Not recorded"}</div></div>
+                <div><div style={{ color: MUTED, fontSize: 9 }}>EVIDENCE CONFIDENCE</div><div style={{ color: TEXT, fontSize: 10 }}>{memory.evidenceConfidence} · recorded history only</div></div>
+                <div><div style={{ color: MUTED, fontSize: 9 }}>MEMORY LAST UPDATED</div><div style={{ color: TEXT, fontSize: 10 }}>{memory.memoryUpdatedAt ? new Date(memory.memoryUpdatedAt).toLocaleDateString("en-GB") : "Derived from CRM history"}</div></div>
+              </div>
+              <Fld label="Relationship classification (founder correction)">
+                <select value={lead.harryMemory?.relationshipOverride || ""} onChange={e => {
+                  const now = new Date().toISOString();
+                  const current = lead.harryMemory || { version: 1 as const, notes: [], updatedAt: now };
+                  set("harryMemory", { ...current, relationshipOverride: (e.target.value || null) as any, updatedAt: now });
+                }} style={iStyle}>
+                  <option value="">Auto-derived from CRM history</option>
+                  {["COLD","CONTACTED","WARM","ESTABLISHED","COMMERCIAL","DORMANT","NURTURE","CLOSED_WON","CLOSED_LOST"].map(value => <option key={value} value={value}>{value.replace(/_/g," ")}</option>)}
+                </select>
+              </Fld>
+              {memory.requiresFounderReview && <div style={{ background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.3)", color: "#F59E0B", borderRadius: 6, padding: 8, fontSize: 10, lineHeight: 1.5, margin: "7px 0" }}>REVIEW REQUIRED · {memory.reviewReason}</div>}
+              {memory.rollingSummary.map((line, index) => <div key={index} style={{ color: MUTED, fontSize: 10, padding: "4px 0", lineHeight: 1.45 }}>• {line}</div>)}
+              {memory.signals.length > 0 && <div style={{ marginTop: 7 }}>
+                <div style={{ color: G, fontSize: 9, fontWeight: 700, marginBottom: 4 }}>CONVERSATION SIGNALS · SOURCE-LINKED</div>
+                {memory.signals.slice(-6).reverse().map(signal => <div key={signal.sourceId + signal.category} style={{ color: MUTED, fontSize: 9, lineHeight: 1.45, padding: "3px 0" }}>
+                  <b style={{ color: TEXT }}>{signal.category.replace(/_/g," ")}</b> · {signal.at.slice(0,10)} · source {signal.sourceId} · {signal.text}
+                </div>)}
+              </div>}
+              <div style={{ color: G, fontSize: 9, fontWeight: 700, marginTop: 8 }}>FOUNDER MEMORY NOTES</div>
+              {(lead.harryMemory?.notes || []).map(note => (
+                <div key={note.id} style={{ fontSize: 10, color: TEXT, padding: "7px 0", borderTop: `1px solid ${BORDER}` }}>
+                  <div>{note.content}</div>
+                  <div style={{ color: MUTED, fontSize: 9, marginTop: 3 }}>{note.category} · {note.createdAt.slice(0,10)} · {note.evidence} · {note.status || "INFO"}</div>
+                  {note.category === "COMMITMENT" && note.status !== "FULFILLED" && <button type="button" onClick={() => updateHarryNoteStatus(note.id, "FULFILLED")} style={{ marginTop: 5, border: `1px solid ${G_BORDER}`, color: G, background: "transparent", borderRadius: 4, padding: "4px 7px", fontSize: 9, cursor: "pointer" }}>Mark fulfilled</button>}
+                  {note.category === "COMMITMENT" && note.status === "FULFILLED" && <button type="button" onClick={() => updateHarryNoteStatus(note.id, "OPEN")} style={{ marginTop: 5, border: `1px solid ${BORDER}`, color: MUTED, background: "transparent", borderRadius: 4, padding: "4px 7px", fontSize: 9, cursor: "pointer" }}>Reopen commitment</button>}
+                </div>
+              ))}
+              <select value={harryNoteCategory} onChange={e => setHarryNoteCategory(e.target.value as any)} style={{ ...iStyle, marginTop: 7 }}>
+                <option value="CONTEXT">Verified context</option>
+                <option value="COMMITMENT">Commitment to track</option>
+                <option value="OBJECTION">Prospect objection</option>
+                <option value="PREFERENCE">Communication preference</option>
+                <option value="CORRECTION">Historical correction</option>
+              </select>
+              <textarea value={harryNoteDraft} onChange={e => setHarryNoteDraft(e.target.value)} placeholder="Add a verified fact, commitment or correction Harry should remember…" rows={2} style={{ ...iStyle, resize: "vertical", marginTop: 7 }} />
+              <button type="button" onClick={addHarryNote} disabled={!harryNoteDraft.trim()} style={{ marginTop: 6, border: `1px solid ${G_BORDER}`, color: G, background: "transparent", borderRadius: 5, padding: "6px 9px", fontSize: 10, cursor: "pointer", opacity: harryNoteDraft.trim() ? 1 : .5 }}>Add memory note</button>
+              <div style={{ color: MUTED, fontSize: 9, marginTop: 6 }}>Original messages are never edited. Founder notes and corrections are stored with this lead and used by Harry on future requests.</div>
+            </div>
+          );
+        })()}
         
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="lead-modal-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
