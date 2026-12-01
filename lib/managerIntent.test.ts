@@ -87,3 +87,14 @@ test("Harry's operational follow-up question routes to the CRM cohort", () => {
 test("new lead singular wording preserves the requested count", () => {
   assert.deepEqual(parseManagerIntent("Review 9 new leads"), { kind: "review_new_leads", count: 9 });
 });
+
+
+test("weekly and monthly report commands are routed to period reporting", () => {
+  assert.deepEqual(parseManagerIntent("weekly report"), { kind: "period_report", period: "weekly" });
+  assert.deepEqual(parseManagerIntent("/monthly"), { kind: "period_report", period: "monthly" });
+});
+
+test("requested drafting counts remain intact while execution is capped per batch", () => {
+  assert.deepEqual(parseManagerIntent("We need to send out 30 DMs today aimed at providing value and building the relationship"), { kind: "value_nurture", count: 30 });
+  assert.deepEqual(parseManagerIntent("Follow up with 12 prospects"), { kind: "follow_up", count: 12 });
+});
