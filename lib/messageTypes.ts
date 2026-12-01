@@ -101,10 +101,10 @@ Output ONLY the actual message. 3-4 sentences max. No emojis. No exclamation mar
 
   NURTURE_DM: `A nurture message for a lead in the Nurture bucket. Evaluate what the prospect currently needs and what information would help them. If the best action is to provide value without asking for anything, generate a VALUE_DM-style message (no CTA). Do NOT automatically interpret this as a sales opportunity. 3-4 sentences. Output ONLY the message.`,
 
-  INTRODUCTION_DM: `A first-touch cold outreach DM. Hook on a positioning gap or specific observation about their brand. Ask only for permission to send a breakdown. Do NOT pitch services or pricing. 2-3 sentences. Output ONLY the message.`,
+  INTRODUCTION_DM: `A first-touch, value-led message. Reference one verified observation about the prospect and provide one practical insight immediately. Do NOT offer an audit or breakdown, ask permission, pitch services or pricing, ask a question, or include any CTA. 2-4 concise sentences. Output ONLY the message.`,
 
   RESPONSE_DM: `A reply to a prospect who just messaged us. Continue the dialog naturally. Pursue ONLY the objective in the briefing. Match their energy. 2-3 sentences. No emojis. Output ONLY the message.`,
-  FIRST_TOUCH: `A first-touch message to a prospect. Use a verified, specific observation and one respectful low-friction permission ask. Do not fabricate research. Output ONLY the message.`,
+  FIRST_TOUCH: `A first-touch value message. Use one verified, specific observation and one practical recommendation. No audit or breakdown offers, permission asks, sales pitch, question or CTA. Do not fabricate research. Output ONLY the message.`,
   AI_ASSISTED: `An AI-assisted outbound message. Follow the requested objective and verified lead context. Do not invent facts. Output ONLY the message.`,
   OTHER_OUTBOUND: `An outbound message whose purpose is specified in the task. Use only verified context and keep the message clear and natural. Output ONLY the message.`,
 };
