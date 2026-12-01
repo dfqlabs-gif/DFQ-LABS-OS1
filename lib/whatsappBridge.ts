@@ -99,6 +99,12 @@ function extractText(message: any): string {
   ).trim();
 }
 
+export function reconnectBackoffMs(attempt: number, jitterMs = 0): number {
+  const safeAttempt = Math.max(1, Math.floor(Number(attempt) || 1));
+  const baseDelay = Math.min(60_000, 5_000 * (2 ** Math.min(safeAttempt - 1, 4)));
+  return baseDelay + Math.max(0, Math.min(1_499, Math.floor(jitterMs)));
+}
+
 export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   let socket: any = null;
   let qrDataUrl: string | null = null;
@@ -107,6 +113,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempts = 0;
   let connectionOpen = false;
+  let stableConnectionTimer: ReturnType<typeof setTimeout> | null = null;
 
   const updateSettings = async (patch: Record<string, unknown>) => {
     const fields = Object.keys(patch);
@@ -170,9 +177,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   const scheduleReconnect = () => {
     if (manualStop || reconnectTimer) return;
     reconnectAttempts += 1;
-    const baseDelay = Math.min(60_000, 5_000 * (2 ** Math.min(reconnectAttempts - 1, 4)));
-    const jitter = Math.floor(Math.random() * 1_500);
-    const delay = baseDelay + jitter;
+    const delay = reconnectBackoffMs(reconnectAttempts, Math.floor(Math.random() * 1_500));
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       startSocket().catch(async error => {
@@ -261,13 +266,21 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
         }
         if (update.connection === "open") {
           connectionOpen = true;
-          reconnectAttempts = 0;
+          // A short-lived open event is not a healthy session. Only reset
+          // exponential backoff after the socket remains open for 60 seconds.
+          if (stableConnectionTimer) clearTimeout(stableConnectionTimer);
+          stableConnectionTimer = setTimeout(() => {
+            reconnectAttempts = 0;
+            stableConnectionTimer = null;
+          }, 60_000);
+          stableConnectionTimer.unref?.();
           qrDataUrl = null;
           const connectedPhone = String(nextSocket.user?.id || "").split(":")[0].split("@")[0] || null;
           await updateSettings({ enabled: true, status: "connected", connected_phone: connectedPhone, last_error: null, last_connected_at: new Date().toISOString() });
         }
         if (update.connection === "close") {
           connectionOpen = false;
+          if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
           socket = null;
           qrDataUrl = null;
           if (manualStop) return;
@@ -315,6 +328,9 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
       const current = socket;
       socket = null;
       connectionOpen = false;
+      if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
+      if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
+      reconnectAttempts = 0;
       qrDataUrl = null;
       if (current) current.end(undefined);
       await updateSettings({ enabled: false, status: "disconnected", connected_phone: null, last_error: null });
@@ -338,7 +354,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
       };
     },
     async sendText(phone: string, text: string) {
-      if (!socket || !socket.user) throw new Error("WhatsApp is not connected.");
+      if (!connectionOpen || !socket || !socket.user) throw new Error("WhatsApp is not connected.");
       const normalized = normalizePhone(phone);
       if (!normalized.valid) throw new Error(normalized.error || "Invalid WhatsApp number.");
       const jid = `${normalized.digits}@s.whatsapp.net`;
