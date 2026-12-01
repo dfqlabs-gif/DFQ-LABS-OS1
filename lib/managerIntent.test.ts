@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseManagerIntent } from "./managerIntent.js";
+import { reconnectBackoffMs } from "./whatsappBridge.js";
 
 test("value-first page-gap requests do not invoke Scout", () => {
   assert.deepEqual(parseManagerIntent("Find specific gaps on their page and offer one useful piece of advice"), { kind: "value_nurture", count: 10 });
@@ -48,4 +49,13 @@ test("suggested outreach list requests route deterministically", () => {
 test("follow-up requests referring to suggested leads reuse the last suggested cohort", () => {
   assert.deepEqual(parseManagerIntent("Draft the 4 follow ups for these leads you suggested"), { kind: "follow_up", count: 4, useLastSuggestedCohort: true });
   assert.deepEqual(parseManagerIntent("Draft the follow ups for the above leads"), { kind: "follow_up", count: 10, useLastSuggestedCohort: true });
+});
+
+test("WhatsApp reconnect backoff grows for flapping connections and caps safely", () => {
+  assert.equal(reconnectBackoffMs(1, 0), 5000);
+  assert.equal(reconnectBackoffMs(2, 0), 10000);
+  assert.equal(reconnectBackoffMs(3, 0), 20000);
+  assert.equal(reconnectBackoffMs(4, 0), 40000);
+  assert.equal(reconnectBackoffMs(5, 0), 60000);
+  assert.equal(reconnectBackoffMs(20, 1499), 61499);
 });
