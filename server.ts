@@ -4455,10 +4455,17 @@ async function startServer() {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`DFQ Labs OS — multi-provider AI server on port ${PORT} (primary model: ${GEMINI_MODEL})`);
     const publicBaseUrl = process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL;
-    if (telegramConfig && publicBaseUrl && !STAGING_SAFE_MODE) {
+    if (telegramConfig && STAGING_SAFE_MODE && process.env.OS1_TELEGRAM_WEBHOOK_TARGET_URL) {
+      // Staging shares the Telegram bot credentials with production. If a
+      // staging deploy ever changed the bot webhook, restore it to the explicit
+      // production endpoint while keeping staging itself read-only.
+      registerTelegramWebhook(telegramConfig, process.env.OS1_TELEGRAM_WEBHOOK_TARGET_URL)
+        .then(() => console.log("✓ Telegram webhook restored to the configured production endpoint"))
+        .catch(error => console.error("Telegram production webhook restoration failed:", error));
+    } else if (telegramConfig && publicBaseUrl && !STAGING_SAFE_MODE) {
       registerTelegramWebhook(telegramConfig, publicBaseUrl).then(() => console.log("✓ Telegram Manager webhook registered")).catch(error => console.error("Telegram webhook registration failed:", error));
     } else if (telegramConfig) {
-      console.warn("Telegram configured but APP_BASE_URL / RENDER_EXTERNAL_URL is missing; webhook was not registered.");
+      console.warn("Telegram configured but no permitted webhook target is configured; webhook was not changed.");
     }
   });
   if (!STAGING_SAFE_MODE) startAgentScheduler();
