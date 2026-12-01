@@ -19,7 +19,7 @@ test("founder can reset a named agent breaker", () => {
 });
 
 test("draft follow-up requests are routed to the follow-up workflow", () => {
-  assert.deepEqual(parseManagerIntent("Let's craft some follow ups for these ones"), { kind: "follow_up", count: 10 });
+  assert.deepEqual(parseManagerIntent("Let's craft some follow ups for these ones"), { kind: "follow_up", count: 10, useLastSuggestedCohort: true });
   assert.deepEqual(parseManagerIntent("Draft the DMs for approval"), { kind: "follow_up", count: 10 });
 });
 
