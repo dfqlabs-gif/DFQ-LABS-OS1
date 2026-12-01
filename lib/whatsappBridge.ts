@@ -99,6 +99,12 @@ function extractText(message: any): string {
   ).trim();
 }
 
+export function reconnectBackoffMs(attempt: number, jitterMs = 0): number {
+  const safeAttempt = Math.max(1, Math.floor(Number(attempt) || 1));
+  const baseDelay = Math.min(60_000, 5_000 * (2 ** Math.min(safeAttempt - 1, 4)));
+  return baseDelay + Math.max(0, Math.min(1_499, Math.floor(jitterMs)));
+}
+
 export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   let socket: any = null;
   let qrDataUrl: string | null = null;
@@ -171,9 +177,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   const scheduleReconnect = () => {
     if (manualStop || reconnectTimer) return;
     reconnectAttempts += 1;
-    const baseDelay = Math.min(60_000, 5_000 * (2 ** Math.min(reconnectAttempts - 1, 4)));
-    const jitter = Math.floor(Math.random() * 1_500);
-    const delay = baseDelay + jitter;
+    const delay = reconnectBackoffMs(reconnectAttempts, Math.floor(Math.random() * 1_500));
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       startSocket().catch(async error => {
@@ -325,6 +329,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
       socket = null;
       connectionOpen = false;
       if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
+      if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
       reconnectAttempts = 0;
       qrDataUrl = null;
       if (current) current.end(undefined);
@@ -349,7 +354,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
       };
     },
     async sendText(phone: string, text: string) {
-      if (!socket || !socket.user) throw new Error("WhatsApp is not connected.");
+      if (!connectionOpen || !socket || !socket.user) throw new Error("WhatsApp is not connected.");
       const normalized = normalizePhone(phone);
       if (!normalized.valid) throw new Error(normalized.error || "Invalid WhatsApp number.");
       const jid = `${normalized.digits}@s.whatsapp.net`;
