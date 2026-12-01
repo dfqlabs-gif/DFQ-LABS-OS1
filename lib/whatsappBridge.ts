@@ -107,6 +107,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempts = 0;
   let connectionOpen = false;
+  let stableConnectionTimer: ReturnType<typeof setTimeout> | null = null;
 
   const updateSettings = async (patch: Record<string, unknown>) => {
     const fields = Object.keys(patch);
@@ -261,13 +262,21 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
         }
         if (update.connection === "open") {
           connectionOpen = true;
-          reconnectAttempts = 0;
+          // A short-lived open event is not a healthy session. Only reset
+          // exponential backoff after the socket remains open for 60 seconds.
+          if (stableConnectionTimer) clearTimeout(stableConnectionTimer);
+          stableConnectionTimer = setTimeout(() => {
+            reconnectAttempts = 0;
+            stableConnectionTimer = null;
+          }, 60_000);
+          stableConnectionTimer.unref?.();
           qrDataUrl = null;
           const connectedPhone = String(nextSocket.user?.id || "").split(":")[0].split("@")[0] || null;
           await updateSettings({ enabled: true, status: "connected", connected_phone: connectedPhone, last_error: null, last_connected_at: new Date().toISOString() });
         }
         if (update.connection === "close") {
           connectionOpen = false;
+          if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
           socket = null;
           qrDataUrl = null;
           if (manualStop) return;
@@ -315,6 +324,8 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
       const current = socket;
       socket = null;
       connectionOpen = false;
+      if (stableConnectionTimer) { clearTimeout(stableConnectionTimer); stableConnectionTimer = null; }
+      reconnectAttempts = 0;
       qrDataUrl = null;
       if (current) current.end(undefined);
       await updateSettings({ enabled: false, status: "disconnected", connected_phone: null, last_error: null });
