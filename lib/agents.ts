@@ -471,9 +471,9 @@ export function createAgentRouter(db: Pool, resolveUser: AuthResolver): Router {
 
   router.post("/queue/batch-review", async (req, res) => {
     const actor = founder(req, res); if (!actor) return;
-    const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.filter((id: unknown) => typeof id === "string"))].slice(0,30) : [];
+    const ids = Array.isArray(req.body?.ids) ? [...new Set(req.body.ids.filter((id: unknown) => typeof id === "string"))].slice(0,10) : [];
     const decision = req.body?.decision;
-    if (!ids.length || !["approve","reject"].includes(decision)) return res.status(400).json({ error: "Provide 1–30 queue IDs and an approve/reject decision." });
+    if (!ids.length || !["approve","reject"].includes(decision)) return res.status(400).json({ error: "Provide 1–10 queue IDs and an approve/reject decision." });
     const updated: any[] = [];
     const skipped: any[] = [];
     try {
