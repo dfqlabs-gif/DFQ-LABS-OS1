@@ -572,6 +572,41 @@ async function initializeDatabase() {
   await initializeAgentTables(db);
   console.log("✓ AI agent review queue tables initialized (queue_only default)");
 
+  if (STAGING_SAFE_MODE) {
+    try {
+      const audit = await db.query(`
+        SELECT
+          l.id AS lead_id,
+          l.data->>'name' AS lead_name,
+          l.data->>'company' AS company,
+          q.id AS queue_id,
+          q.action_type,
+          q.status AS queue_status,
+          q.reviewed_at,
+          q.sent_at,
+          (NULLIF(q.external_message_id,'') IS NOT NULL) AS has_external_message_id,
+          LEFT(COALESCE(q.error_log,''),160) AS delivery_note,
+          COALESCE((
+            SELECT jsonb_agg(jsonb_build_object('action',a.action,'created_at',a.created_at) ORDER BY a.created_at DESC)
+            FROM agent_audit_log a WHERE a.queue_item_id=q.id
+          ), '[]'::jsonb) AS audit_actions
+        FROM leads l
+        LEFT JOIN agent_queue q ON q.lead_id=l.id
+        WHERE
+          LOWER(COALESCE(l.data->>'name','') || ' ' || COALESCE(l.data->>'company','')) LIKE ANY(ARRAY[
+            '%jonnie properties%','%luayahomes%','%realtorkings%','%otouchi%','%veritas%','%brick moor%','%cy prime properties%'
+          ])
+          OR LOWER(COALESCE(q.metadata->>'company_name','') || ' ' || COALESCE(q.metadata->>'company','')) LIKE ANY(ARRAY[
+            '%jonnie properties%','%luayahomes%','%realtorkings%','%otouchi%','%veritas%','%brick moor%','%cy prime properties%'
+          ])
+        ORDER BY l.data->>'name', q.created_at
+      `);
+      console.log("STAGING_HISTORIC_APPROVAL_AUDIT " + JSON.stringify(audit.rows));
+    } catch (error: any) {
+      console.error("Staging historic approval audit could not complete:", String(error?.message || error).slice(0,180));
+    }
+  }
+
   console.log("✓ Database initialization successful");
 }
 
