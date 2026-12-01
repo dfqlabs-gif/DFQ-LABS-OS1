@@ -202,14 +202,14 @@ export async function buildManagerPeriodReport(db: Pool, period: ManagerPeriod):
   const nextBounds = `(${bounds} + INTERVAL '1 ${interval}')`;
   const [queue, leads, learning, prospecting, currentPipeline] = await Promise.all([
     db.query(`SELECT
-      COUNT(*) FILTER (WHERE status='sent')::int AS confirmed_sends,
-      COUNT(DISTINCT lead_id) FILTER (WHERE status='sent' AND action_type IN ('outreach_dm','value_dm','follow_up') AND COALESCE(metadata->>'messageType','') <> 'RESPONSE_DM' AND lead_id IS NOT NULL)::int AS unique_prospects,
-      COUNT(*) FILTER (WHERE status='sent' AND action_type='outreach_dm')::int AS first_touch,
-      COUNT(*) FILTER (WHERE status='sent' AND action_type='value_dm')::int AS value_dms,
-      COUNT(*) FILTER (WHERE status='sent' AND action_type='follow_up' AND COALESCE(metadata->>'messageType','') <> 'RESPONSE_DM')::int AS follow_ups,
-      COUNT(*) FILTER (WHERE status='sent' AND COALESCE(metadata->>'messageType','')='RESPONSE_DM')::int AS response_messages,
-      COUNT(*) FILTER (WHERE status='failed')::int AS failed
-      FROM agent_queue WHERE sent_at >= ${bounds} AND sent_at < ${nextBounds}`,
+      COUNT(*) FILTER (WHERE status='sent' AND sent_at >= ${bounds} AND sent_at < ${nextBounds})::int AS confirmed_sends,
+      COUNT(DISTINCT lead_id) FILTER (WHERE status='sent' AND sent_at >= ${bounds} AND sent_at < ${nextBounds} AND action_type IN ('outreach_dm','value_dm','follow_up') AND COALESCE(metadata->>'messageType','') <> 'RESPONSE_DM' AND lead_id IS NOT NULL)::int AS unique_prospects,
+      COUNT(*) FILTER (WHERE status='sent' AND sent_at >= ${bounds} AND sent_at < ${nextBounds} AND action_type='outreach_dm')::int AS first_touch,
+      COUNT(*) FILTER (WHERE status='sent' AND sent_at >= ${bounds} AND sent_at < ${nextBounds} AND action_type='value_dm')::int AS value_dms,
+      COUNT(*) FILTER (WHERE status='sent' AND sent_at >= ${bounds} AND sent_at < ${nextBounds} AND action_type='follow_up' AND COALESCE(metadata->>'messageType','') <> 'RESPONSE_DM')::int AS follow_ups,
+      COUNT(*) FILTER (WHERE status='sent' AND sent_at >= ${bounds} AND sent_at < ${nextBounds} AND COALESCE(metadata->>'messageType','')='RESPONSE_DM')::int AS response_messages,
+      COUNT(*) FILTER (WHERE status='failed' AND updated_at >= ${bounds} AND updated_at < ${nextBounds})::int AS failed
+      FROM agent_queue`,
     ),
     db.query(`SELECT COUNT(*)::int AS new_leads
       FROM leads
@@ -227,14 +227,13 @@ export async function buildManagerPeriodReport(db: Pool, period: ManagerPeriod):
       FROM prospecting_activity_events WHERE created_at >= ${bounds} AND created_at < ${nextBounds}`),
     db.query(`SELECT
       COUNT(*) FILTER (WHERE LOWER(COALESCE(data->>'status','')) IN ('closed','converted','client closed'))::int AS recorded_won,
-      COUNT(*) FILTER (WHERE NULLIF(data->>'offeredToPay','') IS NOT NULL AND LOWER(COALESCE(data->>'status','')) NOT IN ('closed','converted','client closed'))::int AS payment_offers_not_marked_won
+      COUNT(*) FILTER (WHERE LOWER(COALESCE(data->>'offeredToPay','false')) IN ('true','yes') AND LOWER(COALESCE(data->>'status','')) NOT IN ('closed','converted','client closed'))::int AS payment_offers_not_marked_won
       FROM leads`),
   ]);
   const q = queue.rows[0] || {};
   const l = learning.rows[0] || {};
   const p = prospecting.rows[0] || {};
   const pipeline = currentPipeline.rows[0] || {};
-  const label = period === "weekly" ? "THIS WEEK" : "THIS MONTH";
   const periodLabel = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Africa/Lagos",
     dateStyle: "long",
@@ -268,5 +267,5 @@ export async function buildManagerPeriodReport(db: Pool, period: ManagerPeriod):
     "",
     "REPORTING RULE",
     "Only queue records with status SENT and a sent_at timestamp count as confirmed outbound delivery. Drafts, approvals, WhatsApp-opened items, attempts and uncertain deliveries are excluded.",
-  ].join("\\n");
+  ].join("\n");
 }
