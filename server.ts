@@ -692,7 +692,8 @@ async function runManagerNurtureBatch(targetName?: string, requestedCount = 10, 
   const activeQueue = new Set(queued.rows.map((row: any) => String(row.lead_id)));
   const now = Date.now();
   const allLeads = leads.rows.map((row: any) => row.data as Lead);
-  const matching = selectedLeadIds?.length ? allLeads.filter((lead: Lead) => selectedLeadIds.includes(String(lead.id))) : targetName ? allLeads.filter((lead: Lead) => [lead.name, (lead as any).contactName, (lead as any).decisionMaker, lead.company].filter(Boolean).join(" ").toLowerCase().includes(targetName.toLowerCase())) : allLeads;
+  if (selectedLeadIds !== undefined && selectedLeadIds.length === 0) return "The saved follow-up cohort is empty. No other CRM leads were substituted.";
+  const matching = selectedLeadIds !== undefined ? allLeads.filter((lead: Lead) => selectedLeadIds.includes(String(lead.id))) : targetName ? allLeads.filter((lead: Lead) => [lead.name, (lead as any).contactName, (lead as any).decisionMaker, lead.company].filter(Boolean).join(" ").toLowerCase().includes(targetName.toLowerCase())) : allLeads;
   if (targetName && matching.length !== 1) return matching.length
     ? "I found " + matching.length + " possible CRM matches for “" + targetName + "”. No drafts were created; please identify the correct contact or company."
     : "I couldn't find “" + targetName + "” in the CRM. No draft was created.";
@@ -1364,7 +1365,7 @@ async function processManagerTelegramMessage(chatId: string, textValue: string):
       await reply("Pending founder-review drafts: " + Number(pending.rows[0]?.count || 0) + ". Individual review cards delivered now: " + delivered + ". No item was approved or sent.");
       return;
     }
-    if (/\b(?:who(?:'s| is) on (?:the )?list|who should we (?:reach out to|follow up with)|list (?:the )?(?:priority )?follow.?ups)\b/i.test(message)) {
+    if (intent.kind === "outreach_list") {
       const suggested = await getSuggestedFollowUpLeads(4);
       await saveSuggestedFollowUpCohort(suggested);
       if (!suggested.length) {
