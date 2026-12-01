@@ -29,6 +29,8 @@ export function parseManagerIntent(input: string): ManagerIntent {
   const linkedin = message.match(/^\/linkedin(?:@\w+)?(?:\s+(.+))?$/i);
   if (linkedin || /\b(linked\s*in post|linked\s*in article)\b/i.test(message)) return { kind: "linkedin", topic: linkedin?.[1] };
 
+  if (/\b(?:who(?:'s| is) on (?:the )?list|who should we (?:reach out to|follow up with)|list (?:the )?(?:priority )?follow.?ups)\b/i.test(message)) return { kind: "outreach_list" };
+
   if (/^\/(?:review|approvals?)(?:@\w+)?$/i.test(message) ||
       /\b(?:show|send|resend|list|open|review)\b.{0,55}\b(?:pending approvals?|approval queue|pending drafts?|draft queue)\b/i.test(message)) {
     return { kind: "review_queue" };
