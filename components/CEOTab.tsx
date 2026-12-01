@@ -807,7 +807,7 @@ export function CEOTab({ leads, stats, revenue, onEdit, onLeadCommitted, userId 
               {funnelLeaks.filter((_, i) => i < 9).map((leak, i) => {
                 const good = leak.convRate >= leak.expected;
                 return (
-                  <div key={i} style={{ display: "flex", align: "center", gap: 8 }}>
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <div style={{ flex: 1 }}>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "6px 0" }}>
                         <span style={{ fontSize: 10, color: MUTED2, display: "flex", alignItems: "center", gap: 6 }}>
