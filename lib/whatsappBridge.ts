@@ -142,6 +142,7 @@ export function createWhatsAppBridge(db: Pool, onInbound: InboundHandler) {
   let reconnectAttempts = 0;
   let connectionOpen = false;
   let stableConnectionTimer: ReturnType<typeof setTimeout> | null = null;
+  let stableConnectionTimer: ReturnType<typeof setTimeout> | null = null;
 
   const updateSettings = async (patch: Record<string, unknown>) => {
     const fields = Object.keys(patch);
