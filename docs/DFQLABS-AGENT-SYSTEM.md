@@ -17,9 +17,9 @@ This implementation lives inside the existing DFQLABS OS 1 Express/React/Postgre
 
 | Time | Agent | Work |
 | --- | --- | --- |
-| 08:00 daily | Scout | Uses Gemini Google Search grounding to find up to 10 real-estate businesses; stages sourced candidates. City rotation: Abuja, Lagos, Port Harcourt. |
+| 08:00 daily | Scout | Uses Gemini Google Search grounding to find up to 10 real-estate businesses; stages sourced candidates. Five-region rotation: Abuja, Lagos, Port Harcourt, Delta State, Edo State. |
 | 09:00 daily | Writer | Selects up to 10 eligible, untouched CRM leads and stages context-aware first messages. |
-| 10:00 Monday/Thursday | Writer | Stages a 150–250 word LinkedIn feed post; long-form only on explicit request. |
+| 10:00 daily | Writer | Stages a 150–250 word LinkedIn feed post; long-form only on explicit request. |
 | 14:00 daily | Closer | Finds eligible 48–72 hour waiting threads and stages fresh follow-ups. |
 | Every 7 seconds | Dispatcher | Checks the queue; the persistent global gate permits no more than one send every 180 seconds. |
 
@@ -57,7 +57,7 @@ The bridge currently handles one-to-one text messages and common text captions. 
 ## Review Queue and dispatch
 
 - Queue actions: new lead, inbound log, outreach DM, value DM, follow-up, LinkedIn article.
-- Individual review supports editing, approval and rejection. Batch review supports up to 30 pending items; Scout lead creation always requires individual approval.
+- Individual review supports editing, approval and rejection. Batch review supports up to 10 pending items; Scout lead creation always requires individual approval.
 - Approving a Scout item creates a lead in the canonical OS1 `leads` table after a duplicate check.
 - Approving a LinkedIn feed post publishes that exact approved text to the founder’s feed. Approving a long-form article marks it ready for manual publishing only and never calls the feed-post publisher.
 - Approving an outbound message places it in the dispatcher. If WhatsApp is not connected, it remains approved.
